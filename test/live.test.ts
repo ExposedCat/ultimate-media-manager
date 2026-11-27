@@ -94,6 +94,20 @@ Deno.test({
 }, () => downloads("https://www.instagram.com/reel/DZ0ixNxtvYq/", "video"));
 
 Deno.test({
+	name: "instagram share links download as videos",
+	ignore: !runs("instagram"),
+	...options,
+}, async () => {
+	for (const url of [
+		"https://www.instagram.com/share/BAS8G6YOty",
+		"https://www.instagram.com/share/_8ZlX639_",
+		"https://www.instagram.com/share/_2yd87iaB",
+	]) {
+		await downloads(url, "video");
+	}
+});
+
+Deno.test({
 	name: "tiktok shortlink downloads as a video",
 	ignore: !runs("tiktok"),
 	...options,

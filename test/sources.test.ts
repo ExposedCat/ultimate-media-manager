@@ -35,6 +35,38 @@ Deno.test("matches Instagram posts with an optional username and query parameter
 	}
 });
 
+Deno.test("matches Instagram share links while rejecting incomplete paths", () => {
+	for (const matcher of [matchInput, matchDownloadCommandInput]) {
+		for (const path of [
+			"share/BAS8G6YOty",
+			"share/_8ZlX639_",
+			"share/_2yd87iaB/",
+			"share/reel/BAS8G6YOty",
+			"share/p/BAS8G6YOty/",
+			"share/pXYZ123",
+		]) {
+			for (const query of ["", "?igsh=abc"]) {
+				const url = `https://www.instagram.com/${path}${query}`;
+				assertEquals(matcher(url).type, "instagram", url);
+				assertEquals(
+					matcher(url).fallbackUrl,
+					`https://www.ssinstagram.com/${path}${query}`,
+				);
+			}
+		}
+		for (const url of [
+			"https://www.instagram.com/share/",
+			"https://www.instagram.com/share/?igsh=abc",
+			"https://www.instagram.com/share/reel/",
+			"https://www.instagram.com/share/p",
+			"https://notinstagram.com/share/BAS8G6YOty",
+			"https://example.com/instagram.com/share/BAS8G6YOty",
+		]) {
+			assertEquals(matcher(url).type, null, url);
+		}
+	}
+});
+
 Deno.test("ignores TikTok profiles while accepting posts and short links", () => {
 	for (const matcher of [matchInput, matchDownloadCommandInput]) {
 		for (const url of [

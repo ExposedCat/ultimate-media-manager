@@ -20,11 +20,16 @@ type MediaSource = {
 const SOURCES: MediaSource[] = [
 	{ type: "tiktok", match: /tiktok\.com\/(?!@[^/?#]+\/?(?:[?#]|$))/ },
 
-	{ type: "instagram", match: /instagram.com\/.+?\/reel\// },
+	{ type: "instagram", match: /instagram\.com\/[^/?#]+\/reel\/[^/?#]+/ },
 	{ type: "instagram", match: "instagram.com/reels/" },
 	{ type: "instagram", match: "instagram.com/reel/" },
 	{ type: "instagram", match: "instagram.com/p/" },
-	{ type: "instagram", match: /instagram\.com\/[^/?#]+\/p\// },
+	{ type: "instagram", match: /instagram\.com\/[^/?#]+\/p\/[^/?#]+/ },
+	{
+		type: "instagram",
+		match:
+			/(?:^|\/\/)(?:[^/?#]+\.)?instagram\.com\/share\/(?:(?:p|reel|reels|tv)\/[^/?#]+|(?:(?!(?:p|reel|reels|tv)(?:\/|[?#]|$))[^/?#]+))/i,
+	},
 
 	{ type: "facebook", match: "fb.watch/" },
 	{ type: "facebook", match: /facebook.com\/share\// },
