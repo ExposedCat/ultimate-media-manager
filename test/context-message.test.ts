@@ -24,6 +24,8 @@ Deno.test("standalone links allow X and Reddit comment counts for cleanup", () =
 		"https://x.com/example/status/123?s=20",
 		"x.com/example/status/123",
 		"https://twitter.com/example/status/123",
+		"https://www.threads.com/share/BADl3Yd6fC",
+		"https://www.threads.com/@maksym.trach/post/DgOFm0VjRlw",
 		"https://www.reddit.com/r/pics/comments/abc/title/",
 	]) {
 		for (const suffix of ["", " 5", "\t12", " 0", " 005", " 5 \n"]) {

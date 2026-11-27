@@ -306,6 +306,7 @@ Deno.test("sender attribution names only the media kind", async () => {
 		"tiktok",
 		"youtube",
 		"twitter",
+		"threads",
 		"pinterest",
 		"soundcloud",
 		"reddit",
@@ -542,5 +543,47 @@ Deno.test("Markdown formatting and code preserve rich post line breaks", () => {
 	assertStringIncludes(
 		result.html ?? "",
 		"<b>bold <i>italic</i></b><br><pre>&lt;b&gt;\nhttps://example.com</pre>",
+	);
+});
+
+Deno.test("Threads posts link to threads.com profiles and nest quotes and comments", () => {
+	const result = buildRichMessage({
+		baseHtml:
+			'<a href="tg://user?id=42">Sender</a> shared <a href="https://www.threads.com/share/BADl3Yd6fC">this video</a>',
+		captionEnabled: true,
+		media: [
+			{ kind: "video", media: "post-video" },
+			{ kind: "image", media: "quoted-photo" },
+			{ kind: "image", media: "reply-photo" },
+		],
+		metadata: {
+			authorName: "Maksym Trach",
+			authorHandle: "maksym.trach",
+			authorVerified: true,
+			createdAt: "2026-11-26T21:50:01.000Z",
+			text: "First line\nSecond line",
+			mediaCount: 1,
+			quotedPost: {
+				authorName: "Quoted",
+				authorHandle: "quoted.user",
+				text: "Quoted body",
+				mediaCount: 1,
+			},
+			comments: [
+				{
+					authorName: "Reply Author",
+					authorHandle: "reply.user",
+					text: "Nice!",
+					mediaCount: 1,
+				},
+			],
+		},
+		sourceType: "threads",
+	});
+
+	const badge = '<tg-emoji emoji-id="5951665890079544884">✅</tg-emoji> ';
+	assertEquals(
+		result.html,
+		`<p>${badge}<a href="https://www.threads.com/@maksym.trach"><b>Maksym Trach</b></a> · Nov 26, 2026<br>First line<br>Second line</p>\n<video src="tg://video?id=media_0"/>\n<blockquote>\n<p><a href="https://www.threads.com/@quoted.user"><b>Quoted</b></a><br>Quoted body</p>\n<img src="tg://photo?id=media_1"/>\n</blockquote>\n<blockquote>\n<p><a href="https://www.threads.com/@reply.user"><b>Reply Author</b></a><br>Nice!</p>\n<img src="tg://photo?id=media_2"/>\n</blockquote>\n<hr>\n<p>🧵 <a href="tg://user?id=42">Sender</a> shared <a href="https://www.threads.com/share/BADl3Yd6fC">this video</a></p>`,
 	);
 });

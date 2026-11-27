@@ -41,7 +41,9 @@ export function responseMediaKind(
 ): DownloadResponseMediaKind | null {
 	const count = media.metadata?.mediaCount;
 	if (
-		(sourceType !== "twitter" && sourceType !== "reddit") ||
+		(sourceType !== "twitter" &&
+			sourceType !== "threads" &&
+			sourceType !== "reddit") ||
 		count === undefined
 	) {
 		return media.kind;
@@ -89,7 +91,7 @@ function getPromoText(
 ) {
 	const text = ctx.i18n.t("promoCaption", {
 		viewUrl: ctx.i18n.t(`viewOn.${data.sourceType}`, {
-			kind: `${kind}${data.sourceType === "twitter" && meta?.isComment ? " comment" : ""}${meta?.comments?.length ? " with comments" : ""}`,
+			kind: `${kind}${(data.sourceType === "twitter" || data.sourceType === "threads") && meta?.isComment ? " comment" : ""}${meta?.comments?.length ? " with comments" : ""}`,
 			postUrl: escapeHtml(captionPostUrl(data)),
 			userName: escapeHtml(data.userName),
 			userId: data.userId,

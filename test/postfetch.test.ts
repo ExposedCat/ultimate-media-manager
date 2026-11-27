@@ -123,3 +123,72 @@ Deno.test("identifies an X reply from its parent ID even without parent text", (
 	};
 	assertEquals(toCaptionMeta(result)?.isComment, true);
 });
+
+Deno.test("preserves Threads metadata, quoted post ownership, and reply flags", () => {
+	const result = {
+		platform: "threads",
+		id: "Outer1",
+		archiveFilename: "threads_Outer1.zip",
+		comments: [],
+		items: [
+			{
+				filename: "threads_Outer1.mp4",
+				headers: {},
+				id: "Outer1",
+				kind: "video",
+				mime: "video/mp4",
+				platform: "threads",
+				url: "https://cdn.test/outer.mp4",
+			},
+			{
+				filename: "threads_Quoted1.jpg",
+				headers: {},
+				id: "Quoted1",
+				kind: "image",
+				mime: "image/jpeg",
+				platform: "threads",
+				url: "https://cdn.test/quoted.jpg",
+			},
+		],
+		metadata: {
+			text: "Outer Threads post",
+			author: { handle: "outer", name: "Outer Name", verified: true },
+			createdAt: "2026-11-26T21:50:01.000Z",
+			extra: {
+				isReply: true,
+				quotedPost: {
+					id: "Quoted1",
+					metadata: {
+						text: "Quoted Threads post",
+						author: { handle: "quoted", name: "Quoted Name" },
+					},
+				},
+			},
+		},
+	} as unknown as PostfetchResult;
+
+	assertEquals(toCaptionMeta(result), {
+		title: undefined,
+		text: "Outer Threads post",
+		authorHandle: "outer",
+		authorName: "Outer Name",
+		authorVerified: true,
+		createdAt: "2026-11-26T21:50:01.000Z",
+		likeCount: undefined,
+		commentCount: undefined,
+		isComment: true,
+		mediaCount: 1,
+		quotedPost: {
+			title: undefined,
+			text: "Quoted Threads post",
+			authorHandle: "quoted",
+			authorName: "Quoted Name",
+			authorVerified: undefined,
+			createdAt: undefined,
+			likeCount: undefined,
+			commentCount: undefined,
+			mediaCount: 1,
+			quotedPost: undefined,
+		},
+	});
+});

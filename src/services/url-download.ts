@@ -549,7 +549,7 @@ export async function downloadMatchedUrl(
 		});
 
 		const comments =
-			type === "twitter" || type === "reddit"
+			type === "twitter" || type === "threads" || type === "reddit"
 				? commentsAfterUrl(sourceMessage, inputUrl)
 				: 0;
 		const responseData = {

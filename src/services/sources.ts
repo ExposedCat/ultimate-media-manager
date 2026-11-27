@@ -8,6 +8,7 @@ export type SourceType =
 	| "pinterest"
 	| "soundcloud"
 	| "spotify"
+	| "threads"
 	| "reddit"
 	| "youtubeMusic"
 	| "youtubeVideo";
@@ -49,6 +50,20 @@ const SOURCES: MediaSource[] = [
 		type: "twitter",
 		match:
 			/(?:^|\/\/)(?:www\.|mobile\.)?(?:x|twitter)\.com\/.+?\/status(?:es)?\//,
+	},
+	{
+		type: "threads",
+		match:
+			/(?:^|\/\/)(?:[^/?#]+\.)?threads\.(?:com|net)\/@?[^/?#]+\/post\/[^/?#]+/i,
+	},
+	{
+		type: "threads",
+		match: /(?:^|\/\/)(?:[^/?#]+\.)?threads\.(?:com|net)\/t\/[^/?#]+/i,
+	},
+	{
+		type: "threads",
+		match:
+			/(?:^|\/\/)(?:[^/?#]+\.)?threads\.(?:com|net)\/share\/(?:p\/[^/?#]+|(?:(?!p(?:\/|[?#]|$))[^/?#]+))/i,
 	},
 
 	{ type: "pinterest", match: "pinterest.com/pin/" },

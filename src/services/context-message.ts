@@ -70,7 +70,8 @@ export function isStandaloneUrlMessage(message: MessageLike, url: string) {
 	if (!text.startsWith(url)) return false;
 
 	const { type } = matchInput(url);
-	if (type !== "twitter" && type !== "reddit") return false;
+	if (type !== "twitter" && type !== "threads" && type !== "reddit")
+		return false;
 
 	const suffix = text.slice(url.length);
 	return /^[ \t]+\d+\s*$/.test(suffix) && Number.isSafeInteger(Number(suffix));

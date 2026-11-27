@@ -43,6 +43,7 @@ const PLATFORM_EMOJI: Record<SourceType, string> = {
 	reddit: REDDIT_EMOJI,
 	soundcloud: '<tg-emoji emoji-id="5454046508104035795">☁️</tg-emoji>',
 	spotify: '<tg-emoji emoji-id="5431766850587347346">🎵</tg-emoji>',
+	threads: "🧵",
 	tiktok: '<tg-emoji emoji-id="5454351124364542651">🎵</tg-emoji>',
 	twitter: '<tg-emoji emoji-id="5334651953488080684">🐦</tg-emoji>',
 	youtube: '<tg-emoji emoji-id="5454010052421626926">▶️</tg-emoji>',
@@ -74,14 +75,16 @@ function buildRichHtml(data: RichMessageData, mediaTags: string[]) {
 	const senderCredit = buildSenderCredit(sourceType, baseHtml);
 	if (
 		sourceType === "twitter" ||
+		sourceType === "threads" ||
 		(sourceType === "reddit" && metadata?.comments?.length)
 	) {
+		const isMicroblog = sourceType === "twitter" || sourceType === "threads";
 		const postMediaCount = mediaTags.length - commentMediaCount(data);
 		const postMedia = mediaTags.slice(0, postMediaCount);
 		const content = joinBlocks(
-			metadata && (captionEnabled || sourceType === "twitter")
-				? sourceType === "twitter"
-					? buildTwitterHtml(metadata, postMedia, captionEnabled)
+			metadata && (captionEnabled || isMicroblog)
+				? isMicroblog
+					? buildTwitterHtml(metadata, postMedia, captionEnabled, sourceType)
 					: buildRedditHtml(metadata, postMedia, "")
 				: buildPostMedia(postMedia, metadata?.linkPreviewCount),
 			buildComments(
@@ -153,6 +156,7 @@ function buildTwitterHtml(
 	meta: PostCaptionMeta,
 	mediaTags: string[],
 	captionEnabled = true,
+	platform: "twitter" | "threads" = "twitter",
 ) {
 	const assignedMediaCount =
 		meta.mediaCount === undefined ? mediaTags.length : twitterMediaCount(meta);
@@ -167,6 +171,7 @@ function buildTwitterHtml(
 		false,
 		false,
 		captionEnabled,
+		platform,
 	);
 	return html;
 }
@@ -179,6 +184,7 @@ function buildTwitterPost(
 	quoted = true,
 	unlimitedText = false,
 	captionEnabled = true,
+	platform: "twitter" | "threads" = "twitter",
 ): { html: string; next: number } {
 	const previewCount = Math.min(mediaCount, meta.linkPreviewCount ?? 0);
 	const ownMedia = mediaBlock(
@@ -195,6 +201,7 @@ function buildTwitterPost(
 			true,
 			false,
 			captionEnabled,
+			platform,
 		);
 		quotedHtml = quoted.html;
 		next = quoted.next;
@@ -204,14 +211,23 @@ function buildTwitterPost(
 
 	const parentHtml =
 		captionEnabled && meta.parentPost
-			? buildTwitterPost(meta.parentPost, [], 0).html
+			? buildTwitterPost(
+					meta.parentPost,
+					[],
+					0,
+					undefined,
+					true,
+					false,
+					true,
+					platform,
+				).html
 			: "";
 	const text = meta.text ?? "";
 	const textHtml = renderPostText(
 		text,
 		unlimitedText ? Number.POSITIVE_INFINITY : MAX_RICH_TEXT_LENGTH,
 	);
-	const author = twitterAuthor(meta);
+	const author = twitterAuthor(meta, platform);
 	const date = meta.createdAt ? new Date(meta.createdAt) : null;
 	const dateLabel =
 		date && !Number.isNaN(date.getTime()) ? POST_DATE.format(date) : "";
@@ -236,7 +252,10 @@ function buildTwitterPost(
 	};
 }
 
-function twitterAuthor(meta: PostCaptionMeta) {
+function twitterAuthor(
+	meta: PostCaptionMeta,
+	platform: "twitter" | "threads" = "twitter",
+) {
 	const name = meta.authorName?.trim();
 	const handle = meta.authorHandle?.replace(/^@/, "").trim();
 	const label = name || handle;
@@ -244,9 +263,11 @@ function twitterAuthor(meta: PostCaptionMeta) {
 		return "";
 	}
 	const nameHtml = `<b>${escapeHtml(label)}</b>`;
-	const author = handle
-		? `<a href="https://x.com/${encodeURIComponent(handle)}">${nameHtml}</a>`
-		: nameHtml;
+	const profileUrl =
+		platform === "threads"
+			? `https://www.threads.com/@${encodeURIComponent(handle ?? "")}`
+			: `https://x.com/${encodeURIComponent(handle ?? "")}`;
+	const author = handle ? `<a href="${profileUrl}">${nameHtml}</a>` : nameHtml;
 	return `${meta.authorVerified === true ? `${VERIFIED_EMOJI} ` : ""}${author}`;
 }
 
@@ -358,7 +379,9 @@ function formatCount(value: number) {
 }
 
 function commentMediaCount<T>(data: RichMessageData<T>): number {
-	return data.sourceType === "twitter" || data.sourceType === "reddit"
+	return data.sourceType === "twitter" ||
+		data.sourceType === "threads" ||
+		data.sourceType === "reddit"
 		? (data.metadata?.comments ?? []).reduce(
 				(sum, comment) => sum + (comment.mediaCount ?? 0),
 				0,
@@ -369,7 +392,7 @@ function commentMediaCount<T>(data: RichMessageData<T>): number {
 function buildComments(
 	comments: PostCaptionMeta[],
 	mediaTags: string[],
-	platform: "twitter" | "reddit",
+	platform: "twitter" | "threads" | "reddit",
 ): string {
 	let offset = 0;
 	const entries = comments.map((comment) => {
@@ -386,8 +409,16 @@ function buildComments(
 				.map(({ comment, media }) =>
 					platform === "reddit"
 						? buildRedditComment(comment, media)
-						: buildTwitterPost(comment, media, 0, media.length, true, true)
-								.html,
+						: buildTwitterPost(
+								comment,
+								media,
+								0,
+								media.length,
+								true,
+								true,
+								true,
+								platform,
+							).html,
 				)
 				.join("\n"),
 	);
@@ -406,7 +437,9 @@ export function selectRichMessageComments<T>(
 	limit = Number.POSITIVE_INFINITY,
 ): RichMessageData<T> {
 	if (
-		(data.sourceType !== "twitter" && data.sourceType !== "reddit") ||
+		(data.sourceType !== "twitter" &&
+			data.sourceType !== "threads" &&
+			data.sourceType !== "reddit") ||
 		!data.metadata?.comments?.length
 	)
 		return data;

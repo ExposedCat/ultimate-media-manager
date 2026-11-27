@@ -20,6 +20,7 @@ See social media posts right in the Telegram Messenger.
   - LinkedIn
   - Reddit
   - Twitter (X)
+  - Threads
   - Pinterest
   - SoundCloud
 - Unified `/download` command for direct downloads

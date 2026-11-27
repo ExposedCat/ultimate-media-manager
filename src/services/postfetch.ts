@@ -73,11 +73,14 @@ async function downloadPostfetchAttempt(
 			fileCount: files.length,
 		});
 		const meta = toCaptionMeta(result);
+		const platform = result.platform as string;
 		// Keep comment attachments after the post/quote attachments, with ownership
 		// retained in metadata for both fresh uploads and Telegram file-id reuse.
 		if (
 			meta &&
-			(result.platform === "twitter" || result.platform === "reddit")
+			(platform === "twitter" ||
+				platform === "reddit" ||
+				platform === "threads")
 		) {
 			try {
 				const selected = commentSections(result.comments, (comment) => ({
@@ -191,6 +194,16 @@ type TwitterMetadata = PostMetadata & {
 	};
 };
 
+// Accept Threads metadata while deployments transition to the next Postfetch release.
+type ThreadsMetadata = PostMetadata & {
+	extra?: {
+		replyToId?: string;
+		isReply?: boolean;
+		quoteCount?: number;
+		quotedPost?: { id: string; metadata: ThreadsMetadata };
+	};
+};
+
 export function toCaptionMeta(
 	result: PostfetchResult,
 ): PostCaptionMeta | undefined {
@@ -199,6 +212,13 @@ export function toCaptionMeta(
 	}
 	if (result.platform === "twitter") {
 		return toTwitterCaptionMeta(result.metadata, result.id, result.items);
+	}
+	if ((result.platform as string) === "threads") {
+		return toThreadsCaptionMeta(
+			result.metadata as ThreadsMetadata,
+			result.id,
+			result.items,
+		);
 	}
 	const meta = result.metadata;
 	// Read the optional fallback marker while the published dependency catches up.
@@ -265,6 +285,28 @@ function toTwitterCaptionMeta(
 			: undefined,
 		quotedPost: quoted
 			? toTwitterCaptionMeta(quoted.metadata, quoted.id, items)
+			: undefined,
+	};
+}
+
+function toThreadsCaptionMeta(
+	meta: ThreadsMetadata,
+	postId: string,
+	items: PostfetchResult["items"],
+): PostCaptionMeta {
+	const quoted = meta.extra?.quotedPost;
+	const isComment = !!(meta.extra?.isReply || meta.extra?.replyToId);
+	const ownItems = items.filter((item) => item.id === postId);
+	const linkPreviewCount = ownItems.filter(
+		(item) => item.role === "linkPreview",
+	).length;
+	return {
+		...toBaseCaptionMeta(meta),
+		...(isComment && { isComment: true }),
+		mediaCount: ownItems.length,
+		...(linkPreviewCount > 0 && { linkPreviewCount }),
+		quotedPost: quoted
+			? toThreadsCaptionMeta(quoted.metadata, quoted.id, items)
 			: undefined,
 	};
 }

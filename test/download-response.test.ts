@@ -59,6 +59,27 @@ Deno.test("attribution describes shared X replies and actual attached comments",
 		),
 		"shared this video with comments",
 	);
+	assertEquals(
+		buildDownloadResponseBaseText(
+			ctx,
+			{ ...data, sourceType: "threads" },
+			"image",
+			undefined,
+			{ isComment: true, comments: [{ text: "Reply" }] },
+		),
+		"shared this image comment with comments",
+	);
+	assertEquals(
+		responseMediaKind("threads", {
+			kind: "images",
+			items: [
+				{ kind: "video", fileId: "root" },
+				{ kind: "image", fileId: "quoted" },
+			],
+			metadata: { mediaCount: 1 },
+		}),
+		"video",
+	);
 });
 
 Deno.test("Reddit attribution counts root media separately from comment attachments", () => {

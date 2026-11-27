@@ -164,6 +164,22 @@ Deno.test({
 	));
 
 Deno.test({
+	name: "threads share link downloads as a video",
+	ignore: !runs("threads"),
+	...options,
+}, () => downloads("https://www.threads.com/share/BADl3Yd6fC", "video"));
+
+Deno.test({
+	name: "threads text post resolves without media",
+	ignore: !runs("threads"),
+	...options,
+}, () =>
+	resolvesText(
+		"https://www.threads.com/@coachesandcompany/post/DgQHbkQiD9j",
+		"affirmation",
+	));
+
+Deno.test({
 	name: "facebook share link downloads as a video",
 	ignore: !runs("facebook"),
 	...options,

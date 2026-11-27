@@ -151,3 +151,34 @@ Deno.test("matches legacy Twitter links for comment requests", () => {
 		"twitter",
 	);
 });
+
+Deno.test("matches Threads posts, shortlinks, and share links while rejecting profiles", () => {
+	for (const matcher of [matchInput, matchDownloadCommandInput]) {
+		for (const url of [
+			"https://www.threads.com/share/BADl3Yd6fC",
+			"https://www.threads.com/share/BADl3Yd6fC?xmt=abc",
+			"https://www.threads.net/share/BADl3Yd6fC",
+			"https://www.threads.com/share/p/BADl3Yd6fC",
+			"https://www.threads.com/@maksym.trach/post/DgOFm0VjRlw",
+			"https://threads.net/@maksym.trach/post/DgOFm0VjRlw/?xmt=abc",
+			"https://www.threads.com/t/DgOFm0VjRlw",
+			"threads.com/share/BADl3Yd6fC",
+		]) {
+			assertEquals(matcher(url).type, "threads", url);
+			assertEquals(matcher(url).fallbackUrl, normalizeInputUrl(url));
+		}
+		for (const url of [
+			"https://www.threads.com/",
+			"https://www.threads.com/@maksym.trach",
+			"https://www.threads.com/@maksym.trach/",
+			"https://www.threads.com/share/",
+			"https://www.threads.com/share/?xmt=abc",
+			"https://www.threads.com/share/p/",
+			"https://www.threads.com/t/",
+			"https://notthreads.com/share/BADl3Yd6fC",
+			"https://example.com/threads.com/share/BADl3Yd6fC",
+		]) {
+			assertEquals(matcher(url).type, null, url);
+		}
+	}
+});
