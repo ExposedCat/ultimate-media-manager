@@ -116,6 +116,7 @@ Deno.test("all Postfetch providers put their icon and sender in the credit", () 
 		["linkedin", "5454158271743012602"],
 		["pinterest", "5467420297529401124"],
 		["soundcloud", "5454046508104035795"],
+		["threads", "5273863760929372027"],
 		["tiktok", "5454351124364542651"],
 		["twitter", "5334651953488080684"],
 		["youtube", "5454010052421626926"],
@@ -139,7 +140,7 @@ Deno.test("all Postfetch providers put their icon and sender in the credit", () 
 		assertEquals(result.html?.includes("<cite>"), false);
 		assertEquals(
 			result.html?.includes("Display name"),
-			sourceType === "twitter",
+			sourceType === "twitter" || sourceType === "threads",
 		);
 		assertEquals(result.html?.includes("5951665890079544884"), false);
 	}
@@ -584,6 +585,6 @@ Deno.test("Threads posts link to threads.com profiles and nest quotes and commen
 	const badge = '<tg-emoji emoji-id="5951665890079544884">✅</tg-emoji> ';
 	assertEquals(
 		result.html,
-		`<p>${badge}<a href="https://www.threads.com/@maksym.trach"><b>Maksym Trach</b></a> · Nov 26, 2026<br>First line<br>Second line</p>\n<video src="tg://video?id=media_0"/>\n<blockquote>\n<p><a href="https://www.threads.com/@quoted.user"><b>Quoted</b></a><br>Quoted body</p>\n<img src="tg://photo?id=media_1"/>\n</blockquote>\n<blockquote>\n<p><a href="https://www.threads.com/@reply.user"><b>Reply Author</b></a><br>Nice!</p>\n<img src="tg://photo?id=media_2"/>\n</blockquote>\n<hr>\n<p>🧵 <a href="tg://user?id=42">Sender</a> shared <a href="https://www.threads.com/share/BADl3Yd6fC">this video</a></p>`,
+		`<p>${badge}<a href="https://www.threads.com/@maksym.trach"><b>Maksym Trach</b></a> · Nov 26, 2026<br>First line<br>Second line</p>\n<video src="tg://video?id=media_0"/>\n<blockquote>\n<p><a href="https://www.threads.com/@quoted.user"><b>Quoted</b></a><br>Quoted body</p>\n<img src="tg://photo?id=media_1"/>\n</blockquote>\n<blockquote>\n<p><a href="https://www.threads.com/@reply.user"><b>Reply Author</b></a><br>Nice!</p>\n<img src="tg://photo?id=media_2"/>\n</blockquote>\n<hr>\n<p><tg-emoji emoji-id="5273863760929372027">🧵</tg-emoji> <a href="tg://user?id=42">Sender</a> shared <a href="https://www.threads.com/share/BADl3Yd6fC">this video</a></p>`,
 	);
 });
