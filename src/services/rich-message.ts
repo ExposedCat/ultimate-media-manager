@@ -62,12 +62,31 @@ export function buildRichMessage(
 ): InputRichMessageWithoutUpload;
 export function buildRichMessage(data: RichMessageData): InputRichMessage;
 export function buildRichMessage(input: RichMessageData): InputRichMessage {
-	const data = selectRichMessageComments(input);
-	const { tags: mediaTags, media } = buildMedia(data.media);
+	const { html, media } = buildRichContent(input);
 	return {
-		html: buildRichHtml(data, mediaTags),
+		html,
 		...(media.length > 0 && { media }),
 	};
+}
+
+type RichContent<M> = { html: string; media: NonNullable<M> };
+
+/** Build rich HTML and media whose IDs start with `mediaIdPrefix`, for embedding. */
+export function buildRichContent(
+	input: RichMessageData<string>,
+	mediaIdPrefix?: string,
+): RichContent<InputRichMessageWithoutUpload["media"]>;
+export function buildRichContent(
+	input: RichMessageData,
+	mediaIdPrefix?: string,
+): RichContent<InputRichMessage["media"]>;
+export function buildRichContent(
+	input: RichMessageData,
+	mediaIdPrefix = "media",
+): RichContent<InputRichMessage["media"]> {
+	const data = selectRichMessageComments(input);
+	const { tags: mediaTags, media } = buildMedia(data.media, mediaIdPrefix);
+	return { html: buildRichHtml(data, mediaTags), media };
 }
 
 function buildRichHtml(data: RichMessageData, mediaTags: string[]) {
@@ -328,9 +347,9 @@ function joinBlocks(...blocks: string[]) {
 	return blocks.filter(Boolean).join("\n");
 }
 
-function buildMedia(items: RichMediaItem[]) {
+function buildMedia(items: RichMediaItem[], prefix = "media") {
 	const media = items.map((item, index) => {
-		const id = `media_${index}`;
+		const id = `${prefix}_${index}`;
 		return {
 			id,
 			media:
@@ -354,7 +373,7 @@ function buildMedia(items: RichMediaItem[]) {
 	const tags = items.map((item, index) => {
 		const scheme = item.kind === "image" ? "photo" : item.kind;
 		const tag = item.kind === "image" ? "img" : item.kind;
-		return `<${tag} src="tg://${scheme}?id=media_${index}"/>`;
+		return `<${tag} src="tg://${scheme}?id=${prefix}_${index}"/>`;
 	});
 
 	return { tags, media };

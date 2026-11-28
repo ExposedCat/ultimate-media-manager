@@ -227,7 +227,7 @@ function buildGuestMediaMetadata(text: string): GuestMediaMetadata {
 	};
 }
 
-function cachedMediaItems(media: CachedMedia): RichMediaItem<string>[] {
+export function cachedMediaItems(media: CachedMedia): RichMediaItem<string>[] {
 	return media.kind === "images"
 		? media.items.map((item) => ({ kind: item.kind, media: item.fileId }))
 		: [{ kind: media.kind, media: media.fileId }];

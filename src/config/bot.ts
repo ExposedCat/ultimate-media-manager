@@ -4,6 +4,7 @@ import { run } from "@grammyjs/runner";
 import { DiagLogLevel } from "@opentelemetry/api";
 import { Bot as TelegramBot, session } from "grammy";
 
+import { channelPostController } from "../controllers/channel-post.ts";
 import { contextMessageController } from "../controllers/context-message.ts";
 import { downloadController } from "../controllers/download.ts";
 import { mediaDownloadController } from "../controllers/media-download.ts";
@@ -33,7 +34,14 @@ function extendContext(bot: Bot, database: Database) {
 			guestSenderUser: null,
 		};
 
-		if (ctx.chat && ctx.from) {
+		if (ctx.chat?.type === "channel") {
+			// Channel posts have no sender, but use the channel's settings.
+			ctx.objects.chat = await getOrCreateChat({
+				db: database,
+				chatId: ctx.chat.id,
+				title: ctx.chat.title,
+			});
+		} else if (ctx.chat && ctx.from) {
 			let chat: Chat | null = null;
 			let user: UserSettings | null = null;
 			let guestReceiverUser: UserSettings | null = null;
@@ -96,6 +104,8 @@ export function setupControllers(bot: Bot) {
 	// Explicit downloads take priority over contextual and automatic handling,
 	// including their forward and bot checks.
 	bot.use(downloadController);
+
+	bot.use(channelPostController);
 
 	bot.use(contextMessageController);
 

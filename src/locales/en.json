@@ -85,6 +85,21 @@
 	"optionAdminOnly": "\"${option}\" can only be changed by the admin.",
 	"enabled": "Enabled",
 	"disabled": "Disabled",
+	"channelLink": {
+		"facebook": "Facebook post",
+		"instagram": "Instagram post",
+		"linkedin": "LinkedIn post",
+		"pinterest": "Pinterest pin",
+		"reddit": "Reddit post",
+		"soundcloud": "SoundCloud track",
+		"spotify": "Spotify song",
+		"threads": "Threads post",
+		"tiktok": "TikTok video",
+		"twitter": "X post",
+		"youtube": "YouTube short",
+		"youtubeMusic": "YouTube song",
+		"youtubeVideo": "YouTube video"
+	},
 	"songSource": "(<a href=\"${url}\">source</a>)",
 	"songSourceLive": "(<a href=\"${url}\">live recording</a>)"
 }

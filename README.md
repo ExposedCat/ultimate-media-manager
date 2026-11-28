@@ -24,6 +24,7 @@ See social media posts right in the Telegram Messenger.
   - Pinterest
   - SoundCloud
 - Unified `/download` command for direct downloads
+- Inline media in channel posts via `{link}` marks
 
 ## Usage
 
@@ -38,6 +39,19 @@ See social media posts right in the Telegram Messenger.
 2. Use `/download link` or just `/download` **in reply** to the message
    containing a link
 3. Or mention the bot in that reply to trigger the same download flow without the slash command
+
+### Channel posts
+
+1. Add @UMMRobot to a channel as an admin allowed to edit messages
+2. Put a supported link in braces inside a text post, for example
+   `Watch this: {https://www.instagram.com/reel/abc}`
+
+The bot immediately replaces the mark with a link such as “Instagram post”, then
+replaces that link with the downloaded media. Use `{link:caption}` to also quote
+the post text below the media. The braces may also wrap hyperlinked text, so
+`{link}` works when the word “link” carries the URL. Several marks per post are
+filled in one by one; failed downloads keep their link. Only text posts are
+supported, because Telegram cannot turn a photo or video post into a rich message.
 
 ## Development
 
