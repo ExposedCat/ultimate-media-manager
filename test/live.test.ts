@@ -186,6 +186,12 @@ Deno.test({
 }, () => downloads("https://www.facebook.com/share/v/19MXsYX58F/", "video"));
 
 Deno.test({
+	name: "facebook direct reel downloads as a video",
+	ignore: !runs("facebook"),
+	...options,
+}, () => downloads("https://www.facebook.com/reel/1457734772608355", "video"));
+
+Deno.test({
 	name: "facebook text post resolves without media",
 	ignore: !runs("facebook"),
 	...options,

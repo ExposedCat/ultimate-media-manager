@@ -36,6 +36,10 @@ const SOURCES: MediaSource[] = [
 	{ type: "facebook", match: /facebook.com\/share\// },
 	{
 		type: "facebook",
+		match: /^https?:\/\/(?:[a-z\d-]+\.)?facebook\.com\/reel\/\d+\/?(?:[?#]|$)/i,
+	},
+	{
+		type: "facebook",
 		match: /facebook\.com\/(?:[^/?#]+\/posts\/|permalink\.php|story\.php)/,
 	},
 	{

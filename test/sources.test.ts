@@ -134,6 +134,27 @@ Deno.test("matches Facebook text post URLs", () => {
 	}
 });
 
+Deno.test("matches direct Facebook Reel URLs in messages and download commands", () => {
+	for (const matcher of [matchInput, matchDownloadCommandInput]) {
+		for (const url of [
+			"https://www.facebook.com/reel/1457734772608355",
+			"https://m.facebook.com/reel/1457734772608355/?mibextid=abc",
+			"facebook.com/reel/1457734772608355#video",
+		]) {
+			assertEquals(matcher(url).type, "facebook", url);
+			assertEquals(matcher(url).fallbackUrl, normalizeInputUrl(url));
+		}
+		for (const url of [
+			"https://www.facebook.com/reel/",
+			"https://www.facebook.com/reel/123abc",
+			"https://notfacebook.com/reel/1457734772608355",
+			"https://example.com/facebook.com/reel/1457734772608355",
+		]) {
+			assertEquals(matcher(url).type, null, url);
+		}
+	}
+});
+
 Deno.test("matches X text post URLs", () => {
 	assertEquals(
 		matchInput("https://x.com/thsottiaux/status/2095651088502591861").type,
