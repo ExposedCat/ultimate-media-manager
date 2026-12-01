@@ -4,18 +4,15 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: 4px;
+	width: 32px;
 	flex: none;
 	box-sizing: border-box;
 	height: 32px;
-	padding: 0 8px;
+	padding: 0;
 	border: 0;
 	border-radius: 999px;
 	color: var(--x-text-secondary, inherit);
 	background: transparent;
-	font: inherit;
-	font-size: 13px;
-	font-weight: 500;
 	cursor: pointer;
 }
 .ummr-stash-button:hover,
@@ -40,9 +37,6 @@
 }
 .ummr-stash-button[data-quote] {
 	margin-inline-start: auto;
-}
-.ummr-stash-button[data-quote] span {
-	display: none;
 }
 .ummr-stash-button[data-corner] {
 	position: absolute;

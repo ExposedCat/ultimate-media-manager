@@ -45,7 +45,11 @@ function owned(element: HTMLElement, selector: string, boundary: string) {
 
 function permalink(element: HTMLElement, selector: string, boundary: string) {
 	for (const link of element.querySelectorAll<HTMLElement>(selector)) {
-		if (link.closest(boundary) !== element) continue;
+		if (
+			link.closest(boundary) !== element ||
+			link.closest('[data-testid="tweetText"], .whitespace-pre-wrap')
+		)
+			continue;
 		const post = xPost(link.getAttribute("href"));
 		if (post) return post;
 	}
@@ -137,12 +141,14 @@ export function xPostTargets(): XPostTarget[] {
 		const avatar = owned(element, "[data-post-avatar]", "article");
 		const post =
 			xPost(frame?.getAttribute("data-href")) ??
-			(quote ? undefined : focalPost(avatar ?? name)) ??
+			// A detail post has a visible timestamp permalink and its avatar slot
+			// can be empty. Resolve its own links before consulting the page URL.
 			permalink(
 				element,
-				'a[aria-hidden="true"][href*="/status/"]',
+				'a[href*="/status/"]:is([data-base-ui-tooltip-trigger], [aria-hidden="true"], :has(time))',
 				`article, ${STATUS_FRAME}`,
-			);
+			) ??
+			(quote ? undefined : (focalPost(avatar) ?? focalPost(name)));
 		if (!post) continue;
 		const more = owned(
 			element,

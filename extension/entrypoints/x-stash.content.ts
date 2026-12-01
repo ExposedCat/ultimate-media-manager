@@ -365,7 +365,7 @@ export default defineContentScript({
 					"ummr-stash-button",
 				);
 				control.setAttribute("data-navigation-stop", "");
-				control.innerHTML = `${stashIcon}<span>Stash</span>`;
+				control.innerHTML = stashIcon;
 				control.toggleAttribute("data-quote", quote);
 				if (!toolbar) {
 					control.setAttribute("data-corner", "");
