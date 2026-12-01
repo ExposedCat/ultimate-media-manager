@@ -1,9 +1,7 @@
 export type Chat = { id: number; name: string; avatar?: string };
 export type StashedPost = {
 	url: string;
-	author: string;
-	text: string;
-	quote: boolean;
+	hasVideo: boolean;
 	media: string[];
 };
 export type ShareRequest = { id: string; chatId: number; posts: StashedPost[] };

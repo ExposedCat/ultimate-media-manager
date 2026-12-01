@@ -1,10 +1,12 @@
-import { GrammyError, HttpError } from "grammy";
+import type { I18n } from "@grammyjs/i18n";
 import type { Collection, Db } from "mongodb";
+import { DEFAULT_SETTINGS } from "../services/chat.ts";
 import type { Bot } from "../types/telegram.ts";
 import type { StashAccount } from "./auth.ts";
 import type { StashChats } from "./chats.ts";
+import { UnconfirmedDelivery, sendSelection } from "./send.ts";
 
-import { type ShareRequest, selectionMessage, shareId } from "./selection.ts";
+import { type ShareRequest, shareId } from "./selection.ts";
 
 const MAX_ACTIVE_SHARES = 5;
 
@@ -19,6 +21,7 @@ export class StashShares {
 		db: Db,
 		private readonly chats: StashChats,
 		private readonly bot: Bot,
+		private readonly i18n: I18n,
 	) {
 		this.shares = db.collection("stashShares");
 	}
@@ -99,7 +102,7 @@ export class StashShares {
 			};
 			await this.shares.insertOne(share);
 			started = true;
-			void this.deliver(account, share, request)
+			void this.deliver(account, share, request, destination)
 				.catch((error) => console.error("[Stash] Share worker failed", error))
 				.finally(() => this.active.delete(account.id));
 			return { posts: share.posts, status: 202 };
@@ -112,6 +115,7 @@ export class StashShares {
 		account: StashAccount,
 		share: Share,
 		request: ShareRequest,
+		destination: NonNullable<Awaited<ReturnType<StashChats["authorizedChat"]>>>,
 	) {
 		const setState = (state: PostState) =>
 			this.shares.updateOne(
@@ -121,17 +125,28 @@ export class StashShares {
 		await setState("sending");
 		let state: PostState;
 		try {
-			await this.bot.api.sendRichMessage(
-				share.chatId,
-				selectionMessage(request.posts, account),
+			const record = destination.settings;
+			const settings = { ...DEFAULT_SETTINGS, ...record.settings };
+			await sendSelection(
+				{
+					api: this.bot.api,
+					chat: destination.info,
+					guestMessage: undefined,
+					objects: {
+						chat: "chatId" in record ? { ...record, settings } : null,
+						user: "userId" in record ? { ...record, settings } : null,
+						guestReceiverUser: null,
+						guestSenderUser: null,
+					},
+					i18n: this.i18n.createContext("en", {}),
+				},
+				account,
+				request,
 			);
+
 			state = "sent";
 		} catch (error) {
-			state =
-				error instanceof HttpError ||
-				(error instanceof GrammyError && error.error_code >= 500)
-					? "unknown"
-					: "failed";
+			state = error instanceof UnconfirmedDelivery ? "unknown" : "failed";
 			console.error("[Stash] Could not send selection", error);
 		}
 		await setState(state);

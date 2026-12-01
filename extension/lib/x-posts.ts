@@ -168,7 +168,7 @@ export function xPostTargets(): XPostTarget[] {
 
 // Snapshot only the selected card. Nested quotes have their own Stash control.
 export function snapshotPost(target: XPostTarget): StashedPost {
-	const { element, url, quote } = target;
+	const { element, url } = target;
 	const owns = (node: Element) => {
 		const card = node.closest(
 			"article, [data-testid='quoteTweet'], [data-slot='embedded-tweet-frame']",
@@ -182,28 +182,14 @@ export function snapshotPost(target: XPostTarget): StashedPost {
 			!link.querySelector(LEGACY_CARD)
 		);
 	};
-	const find = (selector: string) =>
-		[...element.querySelectorAll<HTMLElement>(selector)].find(owns);
-	const body = find('[data-testid="tweetText"], [lang].whitespace-pre-wrap');
-	const heading = find(LEGACY_CARD) ?? find(".x-middot-group");
-	const name =
-		heading?.querySelector<HTMLElement>('a[href^="/"]')?.innerText.trim() ||
-		find('a[href^="/"] .font-bold')?.innerText.trim();
-	const handle = url.startsWith("https://x.com/i/web/")
-		? undefined
-		: url.split("/")[3];
-	// Emoji images contribute their alt text, just as they do on screen.
-	const copy = body?.cloneNode(true) as HTMLElement | undefined;
-	for (const image of copy?.querySelectorAll("img") ?? [])
-		image.replaceWith(image.alt);
-	for (const br of copy?.querySelectorAll("br") ?? []) br.replaceWith("\n");
-
+	let hasVideo = false;
 	const media = new Set<string>();
 	const videoPosters = new Set<string>();
 	for (const node of element.querySelectorAll<
 		HTMLImageElement | HTMLVideoElement
 	>("img, video")) {
 		if (!owns(node)) continue;
+		hasVideo ||= node instanceof HTMLVideoElement;
 		const src =
 			node.currentSrc ||
 			node.src ||
@@ -229,11 +215,7 @@ export function snapshotPost(target: XPostTarget): StashedPost {
 	}
 	return {
 		url,
-		quote,
-		author: (name || (handle ? `@${handle}` : "X post"))
-			.slice(0, 160)
-			.toWellFormed(),
-		text: (copy?.textContent?.trim() ?? "").slice(0, 30_000).toWellFormed(),
+		hasVideo,
 		media: [...media]
 			.filter((src) => !videoPosters.has(src) && src.length <= 2048)
 			.slice(0, 4),

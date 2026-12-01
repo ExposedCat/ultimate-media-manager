@@ -1,3 +1,4 @@
+import type { I18n } from "@grammyjs/i18n";
 import type { Db } from "mongodb";
 import type { Database } from "../types/database.ts";
 import type { Bot } from "../types/telegram.ts";
@@ -100,6 +101,7 @@ export async function createStashHandler(
 	database: Database,
 	mongo: Db,
 	bot: Bot,
+	i18n: I18n,
 ) {
 	const value = Deno.env.get("STASH_ORIGIN")?.trim();
 	if (!value) return undefined;
@@ -113,7 +115,7 @@ export async function createStashHandler(
 		bot,
 		Number(Deno.env.get("CACHE_CHAT_ID")),
 	);
-	const shares = new StashShares(mongo, chats, bot);
+	const shares = new StashShares(mongo, chats, bot, i18n);
 	await Promise.all([auth.init(), shares.init()]);
 
 	return async (request: Request): Promise<Response> => {

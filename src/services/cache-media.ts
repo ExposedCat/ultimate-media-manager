@@ -13,7 +13,7 @@ import { buildRichMessage } from "./rich-message.ts";
 import { responseSlideshowDelay } from "./slideshow.ts";
 
 export async function cacheDownloadedMedia(
-	ctx: DownloadContext,
+	ctx: Pick<DownloadContext, "api" | "chat" | "guestMessage" | "objects">,
 	media: DownloadedMedia,
 	sourceUrl?: string,
 ): Promise<CachedMedia | null> {

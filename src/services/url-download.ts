@@ -29,7 +29,10 @@ import {
 	setCachedMedia,
 } from "./media-file-cache.ts";
 import { prepareDownloadedRichMedia } from "./rich-media-upload.ts";
-import { sendRichMessageWithFallback } from "./rich-message-send.ts";
+import {
+	sendLinkPosts,
+	sendRichMessageWithFallback,
+} from "./rich-message-send.ts";
 import {
 	type RichMediaItem,
 	type RichMessageData,
@@ -252,8 +255,8 @@ async function replyWithRichFallback(
 	data: RichMessageData,
 	replyExtra: ReturnType<typeof buildReplyExtra>,
 ) {
-	return await sendRichMessageWithFallback(data, (next) =>
-		ctx.replyWithRichMessage(buildRichMessage(next), replyExtra),
+	return await sendLinkPosts([data], (message) =>
+		ctx.replyWithRichMessage(message, replyExtra),
 	);
 }
 

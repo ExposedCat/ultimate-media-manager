@@ -39,25 +39,27 @@ export function responseMediaKind(
 	sourceType: SourceType,
 	media: DownloadedMedia | CachedMedia,
 ): DownloadResponseMediaKind | null {
-	const count = media.metadata?.mediaCount;
+	const first =
+		media.kind === "images"
+			? ("files" in media ? media.files : media.items)[0]?.kind
+			: media.kind;
+	return attributionMediaKind(sourceType, media.kind, first, media.metadata);
+}
+
+export function attributionMediaKind(
+	sourceType: SourceType,
+	kind: DownloadResponseMediaKind | null,
+	first: DownloadResponseMediaKind | undefined,
+	metadata?: PostCaptionMeta | null,
+): DownloadResponseMediaKind | null {
+	const count = metadata?.mediaCount;
 	if (
-		(sourceType !== "twitter" &&
-			sourceType !== "threads" &&
-			sourceType !== "reddit") ||
+		!["twitter", "threads", "reddit"].includes(sourceType) ||
 		count === undefined
-	) {
-		return media.kind;
-	}
-	if (count === 0) {
-		return null;
-	}
-	if (count > 1) {
-		return "images";
-	}
-	// Postfetch orders the main post's media before media from quoted posts.
-	return media.kind === "images"
-		? (("files" in media ? media.files : media.items)[0]?.kind ?? null)
-		: media.kind;
+	)
+		return kind;
+	if (!count) return null;
+	return count > 1 ? "images" : (first ?? null);
 }
 
 type DownloadResponseContext = Pick<

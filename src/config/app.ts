@@ -47,8 +47,13 @@ export async function startApp() {
 	try {
 		const { database, client } = await connectToDb();
 		try {
-			const { bot, runner } = await startBot(database);
-			const stashHandler = await createStashHandler(database, client.db(), bot);
+			const { bot, runner, i18n } = await startBot(database);
+			const stashHandler = await createStashHandler(
+				database,
+				client.db(),
+				bot,
+				i18n,
+			);
 			const healthServer = startHealthServer(stashHandler);
 			setupShutdown(runner, client, healthServer);
 			runner.task()?.catch((error) => {

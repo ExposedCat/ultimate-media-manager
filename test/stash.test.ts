@@ -1,6 +1,6 @@
 import { assert, assertEquals } from "jsr:@std/assert@^1";
 import { StashChats } from "../src/stash/chats.ts";
-import { parseShare, selectionMessage } from "../src/stash/selection.ts";
+import { parseShare } from "../src/stash/selection.ts";
 import type { Database } from "../src/types/database.ts";
 import type { Bot } from "../src/types/telegram.ts";
 
@@ -9,7 +9,7 @@ const account = { id: 1, name: "Scout" };
 const first = "https://x.com/one/status/11";
 const quote = "https://x.com/two/status/12";
 
-Deno.test("Stash groups browser snapshots in selection order with their own source and media", () => {
+Deno.test("Stash validates attachments and preserves selection order from current and previous extensions", () => {
 	const photo = "https://pbs.twimg.com/media/photo?format=jpg&name=small";
 	const share = parseShare({
 		...request,
@@ -20,15 +20,11 @@ Deno.test("Stash groups browser snapshots in selection order with their own sour
 		],
 	});
 	assert(share);
-	const { html } = selectionMessage(share.posts, account);
 	assertEquals(
-		html,
-		[
-			`<p><a href="${first}"><b>@one</b></a><br>First &lt;post&gt;<br>with emoji 🙂</p>\n<img src="https://pbs.twimg.com/media/photo?format=jpg&amp;name=small"/>`,
-			`<blockquote><p><a href="${quote}"><b>A &amp; B</b></a><br>Quote</p></blockquote>`,
-			'<p>Shared by <a href="tg://user?id=1">Scout</a></p>',
-		].join("\n<hr>\n"),
+		share.posts.map((p) => p.url),
+		[first, quote],
 	);
+	assertEquals(share.posts[0].media, [photo]);
 	assertEquals(
 		parseShare({ ...request, urls: [quote, first] })?.posts.map((p) => p.url),
 		[quote, first],

@@ -56,60 +56,8 @@ async function downloadPostfetchAttempt(
 	fetcher: typeof fetch | undefined,
 ): Promise<DownloadMediaResult | null> {
 	try {
-		const requestOptions = {
-			...(fetcher ? { fetch: fetcher } : {}),
-			tryMaxBytes: POSTFETCH_MAX_BYTES,
-			comments: options.comments,
-			languages: options.languages,
-		};
-		const result = await postfetch(url, requestOptions);
-		const delay = slideshowDelay(options);
-		const files = await downloadPostfetchItems(result, options, fetcher);
-		console.info("[Postfetch] Resolved media", {
-			url,
-			platform: result.platform,
-			itemKinds: result.items.map((item) => item.kind),
-			slideshowDelay: delay,
-			fileCount: files.length,
-		});
-		const meta = toCaptionMeta(result);
-		const platform = result.platform as string;
-		// Keep comment attachments after the post/quote attachments, with ownership
-		// retained in metadata for both fresh uploads and Telegram file-id reuse.
-		if (
-			meta &&
-			(platform === "twitter" ||
-				platform === "reddit" ||
-				platform === "threads")
-		) {
-			try {
-				const selected = commentSections(result.comments, (comment) => ({
-					text: comment.metadata.text,
-					mediaCount: comment.items.length,
-				})).flat();
-				const downloaded = await Promise.all(
-					selected.map(async (comment) => ({
-						metadata: {
-							...toBaseCaptionMeta(comment.metadata),
-							mediaCount: Math.min(1, comment.items.length),
-						},
-						files: await Promise.all(
-							comment.items
-								.slice(0, 1)
-								.map((item) => downloadItem(item, fetcher)),
-						),
-					})),
-				);
-				meta.comments = downloaded.map((comment) => comment.metadata);
-				files.push(...downloaded.flatMap((comment) => comment.files));
-			} catch {
-				meta.comments = [];
-			}
-		}
-		const resolved = bundle(files);
-		return resolved
-			? { ...resolved, metadata: meta }
-			: { type: "text", metadata: meta };
+		const result = await resolvePostfetch(url, options, fetcher);
+		return await downloadResolvedPostfetch(result, options, fetcher);
 	} catch (error) {
 		console.warn("[Postfetch] Could not resolve", {
 			url,
@@ -119,8 +67,71 @@ async function downloadPostfetchAttempt(
 	}
 }
 
-// All resolvers use the same visual(s) + soundtrack contract, including one
-// photo with music. Only extracting those items depends on the source platform.
+export function resolvePostfetch(
+	url: string,
+	options: { comments?: number; languages?: string[] },
+	fetcher = warpFetch,
+) {
+	return postfetch(url, {
+		...(fetcher && { fetch: fetcher }),
+		tryMaxBytes: POSTFETCH_MAX_BYTES,
+		comments: options.comments,
+		languages: options.languages,
+	});
+}
+
+export async function downloadResolvedPostfetch(
+	result: PostfetchResult,
+	options: { slideshowDelay?: number },
+	fetcher = warpFetch,
+): Promise<DownloadMediaResult> {
+	const delay = slideshowDelay(options);
+	const files = await downloadPostfetchItems(result, options, fetcher);
+	console.info("[Postfetch] Resolved media", {
+		id: result.id,
+		platform: result.platform,
+		itemKinds: result.items.map((item) => item.kind),
+		slideshowDelay: delay,
+		fileCount: files.length,
+	});
+	const meta = toCaptionMeta(result);
+	const platform = result.platform as string;
+	// Keep comment attachments after the post/quote attachments, with ownership
+	// retained in metadata for both fresh uploads and Telegram file-id reuse.
+	if (
+		meta &&
+		(platform === "twitter" || platform === "reddit" || platform === "threads")
+	) {
+		try {
+			const selected = commentSections(result.comments, (comment) => ({
+				text: comment.metadata.text,
+				mediaCount: comment.items.length,
+			})).flat();
+			const downloaded = await Promise.all(
+				selected.map(async (comment) => ({
+					metadata: {
+						...toBaseCaptionMeta(comment.metadata),
+						mediaCount: Math.min(1, comment.items.length),
+					},
+					files: await Promise.all(
+						comment.items
+							.slice(0, 1)
+							.map((item) => downloadItem(item, fetcher)),
+					),
+				})),
+			);
+			meta.comments = downloaded.map((comment) => comment.metadata);
+			files.push(...downloaded.flatMap((comment) => comment.files));
+		} catch {
+			meta.comments = [];
+		}
+	}
+	const resolved = bundle(files);
+	return resolved
+		? { ...resolved, metadata: meta }
+		: { type: "text", metadata: meta };
+}
+
 export async function downloadPostfetchItems(
 	result: PostfetchResult,
 	options: { slideshowDelay?: number } = {},
@@ -277,6 +288,8 @@ function toTwitterCaptionMeta(
 	).length;
 	return {
 		...toBaseCaptionMeta(meta),
+		postId,
+		replyToId: parent?.id ?? meta.extra?.replyToId,
 		...(isComment && { isComment: true }),
 		mediaCount: ownItems.length,
 		...(linkPreviewCount > 0 && { linkPreviewCount }),

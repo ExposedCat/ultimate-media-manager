@@ -9,11 +9,10 @@ import {
 } from "../helpers/entities.ts";
 import { escapeHtml } from "../helpers/html.ts";
 import type { CustomContext } from "../types/context.ts";
-import { cacheDownloadedMedia } from "./cache-media.ts";
-import { downloadMediaForUrl } from "./download-media.ts";
 import { classifyMediaSendFailure, isCachedMediaInvalid } from "./failure.ts";
 import { responseLanguages } from "./languages.ts";
-import { deleteCachedMedia, getCachedMedia } from "./media-file-cache.ts";
+import { resolveLinkMedia } from "./link-media.ts";
+import { deleteCachedMedia } from "./media-file-cache.ts";
 import {
 	type RichMessageData,
 	buildRichContent,
@@ -25,7 +24,6 @@ import {
 	matchDownloadCommandInput,
 	normalizeInputUrl,
 } from "./sources.ts";
-import { cachedMediaItems } from "./url-download.ts";
 
 /** A `{link}` or `{link:caption}` mark in a channel post. */
 export type ChannelPostMark = {
@@ -129,52 +127,18 @@ async function resolveMarkData(
 	mark: ChannelPostMark,
 	useCache: boolean,
 ): Promise<{ data: RichMessageData<string>; cached: boolean } | null> {
-	const delay = responseSlideshowDelay(ctx);
-	const languages = responseLanguages(ctx);
-	const base = {
-		baseHtml: "",
-		captionEnabled: mark.caption,
-		sourceType: mark.sourceType,
+	const resolved = await resolveLinkMedia(ctx, mark.url, useCache);
+	if (!resolved) return null;
+	return {
+		cached: resolved.cached,
+		data: {
+			baseHtml: "",
+			captionEnabled: mark.caption,
+			sourceType: mark.sourceType,
+			media: resolved.media,
+			metadata: resolved.metadata,
+		},
 	};
-	const cached = useCache ? getCachedMedia(mark.url, delay, languages) : null;
-	if (cached) {
-		return {
-			data: {
-				...base,
-				media: cachedMediaItems(cached),
-				metadata: cached.metadata,
-			},
-			cached: true,
-		};
-	}
-
-	const { media, metadata, error, reason } = await downloadMediaForUrl(
-		mark.url,
-		{ slideshowDelay: delay, languages },
-	);
-	if (media) {
-		const uploaded = await cacheDownloadedMedia(ctx, media, mark.url);
-		return uploaded
-			? {
-					data: {
-						...base,
-						media: cachedMediaItems(uploaded),
-						metadata: media.metadata,
-					},
-					cached: false,
-				}
-			: null;
-	}
-	if (metadata) {
-		return { data: { ...base, media: [], metadata }, cached: false };
-	}
-	console.warn("[ChannelPost] Download failed; keeping link", {
-		url: mark.url,
-		sourceType: mark.sourceType,
-		error,
-		reason,
-	});
-	return null;
 }
 
 function emitTelemetry(

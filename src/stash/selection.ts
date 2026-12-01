@@ -1,13 +1,6 @@
-import type { InputRichMessageWithoutUpload } from "grammy/types";
-import { escapeHtml } from "../helpers/html.ts";
-import { truncateText } from "../helpers/text.ts";
-import type { StashAccount } from "./auth.ts";
-
 type SelectedPost = {
 	url: string;
-	author: string;
-	text: string;
-	quote: boolean;
+	hasVideo: boolean;
 	media: string[];
 };
 
@@ -60,48 +53,26 @@ export function parseShare(value: unknown): ShareRequest | null {
 	const selection = new Map<string, SelectedPost>();
 	for (const item of items) {
 		if (!item || typeof item !== "object") return null;
-		const { url, text = "", quote = false, media = [] } = item;
+		const { url, media = [], hasVideo = false } = item;
 		const match = typeof url === "string" && postUrl.exec(url);
 		if (!match) return null;
-		const author =
-			item.author || (match[1] === "i/web" ? "X post" : `@${match[1]}`);
 		if (
-			typeof author !== "string" ||
-			author.length > 160 ||
-			typeof text !== "string" ||
-			text.length > 30_000 ||
-			typeof quote !== "boolean" ||
+			typeof hasVideo !== "boolean" ||
 			!Array.isArray(media) ||
 			media.length > 4 ||
 			!media.every(validMedia)
 		)
 			return null;
 		if (!selection.has(match[2]))
-			selection.set(match[2], { url, author, text, quote, media });
+			selection.set(match[2], {
+				url,
+				hasVideo:
+					hasVideo ||
+					media.some(
+						(src: string) => !src.startsWith("https://pbs.twimg.com/media/"),
+					),
+				media,
+			});
 	}
 	return { id, chatId, posts: [...selection.values()] };
-}
-
-export function selectionMessage(
-	posts: SelectedPost[],
-	account: StashAccount,
-): InputRichMessageWithoutUpload {
-	// Leave room for every selected source even when several long posts are stashed.
-	const total = posts.reduce((sum, post) => sum + post.text.length, 0);
-	const scale = total > 30_000 ? 30_000 / total : 1;
-	const blocks = posts.map((post) => {
-		const title = `<a href="${post.url}"><b>${escapeHtml(post.author)}</b></a>`;
-		const text = escapeHtml(
-			truncateText(post.text, Math.ceil(post.text.length * scale)),
-		).replace(/\r\n|\r|\n/g, "<br>");
-		const parts = [`<p>${title}${text ? `<br>${text}` : ""}</p>`];
-		for (const src of post.media) {
-			const tag = new URL(src).hostname === "video.twimg.com" ? "video" : "img";
-			parts.push(`<${tag} src="${escapeHtml(src)}"/>`);
-		}
-		const body = parts.join("\n");
-		return post.quote ? `<blockquote>${body}</blockquote>` : body;
-	});
-	const credit = `<p>Shared by <a href="tg://user?id=${account.id}">${escapeHtml(account.name)}</a></p>`;
-	return { html: [...blocks, credit].join("\n<hr>\n") };
 }

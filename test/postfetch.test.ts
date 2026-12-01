@@ -52,6 +52,8 @@ Deno.test("preserves nested X metadata and media ownership", () => {
 	};
 
 	assertEquals(toCaptionMeta(result), {
+		postId: result.id,
+		replyToId: undefined,
 		title: undefined,
 		text: "Outer text",
 		authorHandle: "outer",
@@ -63,6 +65,8 @@ Deno.test("preserves nested X metadata and media ownership", () => {
 		commentCount: undefined,
 		mediaCount: 1,
 		quotedPost: {
+			postId: "90",
+			replyToId: undefined,
 			title: undefined,
 			text: "Quoted text",
 			authorHandle: "quoted",

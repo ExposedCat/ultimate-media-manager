@@ -80,7 +80,7 @@ export async function downloadMediaForUrl(
 	return { media: toDownloadedMedia(result) };
 }
 
-function toDownloadedMedia(
+export function toDownloadedMedia(
 	result: Exclude<DownloadMediaResult, { type: "text" }>,
 ): DownloadedMedia | null {
 	if (result.type === "multiple") {

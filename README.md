@@ -140,11 +140,12 @@ separately for each ordered language list.
 
 Stash adds a button next to X posts, replies, and embedded quotes. Select the
 items you want to share, then click a Telegram chat in the top-right strip.
-Stash sends one rich message in selection order, with the text shown in your
-browser, links to the originals, and available X image or video URLs. For videos
-with only a browser-local playback URL, it uses the visible poster when available.
-The extension keeps your selection in the tab until you choose a chat. Signed-in
-sessions last 30 days or until you log out on the account page.
+Stash uses the bot’s regular X link sender, including the destination’s caption
+and language settings. The selection arrives in one rich message with the
+original links, embedded quotes and selected replies. Available photos and
+playable video URLs can be reused. When X shows a video poster in the browser,
+the bot retrieves the video. Signed-in sessions last 30 days or until you log
+out on the account page.
 
 Chat choices come from the bot's MongoDB chat records and current Telegram
 membership and posting permissions. Stash preloads and briefly caches chat choices
