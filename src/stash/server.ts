@@ -1,11 +1,11 @@
-import type { I18n } from "@grammyjs/i18n";
 import type { Db } from "mongodb";
 import type { Database } from "../types/database.ts";
 import type { Bot } from "../types/telegram.ts";
 import { StashAuth } from "./auth.ts";
 import { StashChats } from "./chats.ts";
 import { accountPage, accountStyles } from "./page.ts";
-import { StashShares, parseShare } from "./shares.ts";
+import { parseShare } from "./selection.ts";
+import { StashShares } from "./shares.ts";
 
 const privateHeaders = {
 	"Cache-Control": "no-store",
@@ -38,7 +38,7 @@ async function smallJson(request: Request) {
 			const { value, done } = await reader.read();
 			if (done) return JSON.parse(text + decoder.decode());
 			length += value.length;
-			if (length > 4096) {
+			if (length > 4 * 1024 * 1024) {
 				await reader.cancel();
 				return null;
 			}
@@ -100,7 +100,6 @@ export async function createStashHandler(
 	database: Database,
 	mongo: Db,
 	bot: Bot,
-	i18n: I18n,
 ) {
 	const value = Deno.env.get("STASH_ORIGIN")?.trim();
 	if (!value) return undefined;
@@ -114,7 +113,7 @@ export async function createStashHandler(
 		bot,
 		Number(Deno.env.get("CACHE_CHAT_ID")),
 	);
-	const shares = new StashShares(mongo, chats, bot, i18n);
+	const shares = new StashShares(mongo, chats, bot);
 	await Promise.all([auth.init(), shares.init()]);
 
 	return async (request: Request): Promise<Response> => {
@@ -172,7 +171,9 @@ export async function createStashHandler(
 				if (!account)
 					return json({ message: "Sign in with Telegram to send posts." }, 401);
 				if (path === "/api/chats" && method === "GET") {
-					return json({ chats: await chats.list(account) });
+					return json({
+						chats: await chats.list(account, url.searchParams.has("refresh")),
+					});
 				}
 				if (path === "/api/shares" && method === "POST") {
 					const input = parseShare(await smallJson(request));

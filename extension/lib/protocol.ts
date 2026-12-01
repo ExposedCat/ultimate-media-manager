@@ -1,5 +1,12 @@
 export type Chat = { id: number; name: string; avatar?: string };
-export type ShareRequest = { id: string; chatId: number; urls: string[] };
+export type StashedPost = {
+	url: string;
+	author: string;
+	text: string;
+	quote: boolean;
+	media: string[];
+};
+export type ShareRequest = { id: string; chatId: number; posts: StashedPost[] };
 export type SharedPost = {
 	url: string;
 	state: "queued" | "sending" | "sent" | "failed" | "unknown";
@@ -7,7 +14,7 @@ export type SharedPost = {
 
 export type RequestPayloads = {
 	account: undefined;
-	chats: undefined;
+	chats: { refresh?: boolean } | undefined;
 	share: ShareRequest;
 	poll: { id: string };
 };

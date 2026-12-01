@@ -26,6 +26,11 @@ function canShare(member: ChatMember, chat: ChatFullInfo) {
 }
 
 export class StashChats {
+	private readonly lists = new Map<
+		number,
+		{ chats: Destination[]; until: number }
+	>();
+	private readonly loading = new Map<number, Promise<Destination[]>>();
 	private readonly avatarCache = new Map<
 		string,
 		{ url: string; until: number }
@@ -97,7 +102,34 @@ export class StashChats {
 		}
 	}
 
-	async list(account: StashAccount): Promise<Destination[]> {
+	invalidate(userId: number) {
+		this.lists.delete(userId);
+		this.loading.delete(userId);
+	}
+
+	async list(account: StashAccount, refresh = false): Promise<Destination[]> {
+		const pending = this.loading.get(account.id);
+		if (pending) return pending;
+		const cached = this.lists.get(account.id);
+		if (!refresh && cached && cached.until > Date.now()) return cached.chats;
+
+		const load = this.discover(account);
+		this.loading.set(account.id, load);
+		try {
+			const chats = await load;
+			if (this.loading.get(account.id) === load) {
+				if (this.lists.size >= 128)
+					this.lists.delete(this.lists.keys().next().value as number);
+				this.lists.set(account.id, { chats, until: Date.now() + 2 * 60_000 });
+			}
+			return chats;
+		} finally {
+			if (this.loading.get(account.id) === load)
+				this.loading.delete(account.id);
+		}
+	}
+
+	private async discover(account: StashAccount): Promise<Destination[]> {
 		const privateChat =
 			account.id === this.cacheChatId
 				? null

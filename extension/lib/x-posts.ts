@@ -1,3 +1,5 @@
+import type { StashedPost } from "./protocol";
+
 const LEGACY_POST =
 	'article[data-testid="tweet"], [data-testid="quoteTweet"], [role="link"]:not(a)';
 const LEGACY_CARD = '[data-testid="User-Name"]';
@@ -156,4 +158,78 @@ export function xPostTargets(): XPostTarget[] {
 		});
 	}
 	return targets;
+}
+
+// Snapshot only the selected card. Nested quotes have their own Stash control.
+export function snapshotPost(target: XPostTarget): StashedPost {
+	const { element, url, quote } = target;
+	const owns = (node: Element) => {
+		const card = node.closest(
+			"article, [data-testid='quoteTweet'], [data-slot='embedded-tweet-frame']",
+		);
+		if (card && card !== element && element.contains(card)) return false;
+		const link = node.closest('[role="link"]:not(a)');
+		return (
+			!link ||
+			link === element ||
+			!element.contains(link) ||
+			!link.querySelector(LEGACY_CARD)
+		);
+	};
+	const find = (selector: string) =>
+		[...element.querySelectorAll<HTMLElement>(selector)].find(owns);
+	const body = find('[data-testid="tweetText"], [lang].whitespace-pre-wrap');
+	const heading = find(LEGACY_CARD) ?? find(".x-middot-group");
+	const name =
+		heading?.querySelector<HTMLElement>('a[href^="/"]')?.innerText.trim() ||
+		find('a[href^="/"] .font-bold')?.innerText.trim();
+	const handle = url.startsWith("https://x.com/i/web/")
+		? undefined
+		: url.split("/")[3];
+	// Emoji images contribute their alt text, just as they do on screen.
+	const copy = body?.cloneNode(true) as HTMLElement | undefined;
+	for (const image of copy?.querySelectorAll("img") ?? [])
+		image.replaceWith(image.alt);
+	for (const br of copy?.querySelectorAll("br") ?? []) br.replaceWith("\n");
+
+	const media = new Set<string>();
+	const videoPosters = new Set<string>();
+	for (const node of element.querySelectorAll<
+		HTMLImageElement | HTMLVideoElement
+	>("img, video")) {
+		if (!owns(node)) continue;
+		const src =
+			node.currentSrc ||
+			node.src ||
+			(node instanceof HTMLVideoElement
+				? node.querySelector("source")?.src
+				: "") ||
+			"";
+		if (
+			node instanceof HTMLVideoElement &&
+			/^https:\/\/video\.twimg\.com\/[^?#]+\.mp4(?:\?|$)/i.test(src)
+		) {
+			media.add(src);
+			videoPosters.add(node.poster);
+		} else {
+			const image = node instanceof HTMLVideoElement ? node.poster : src;
+			if (
+				/^https:\/\/pbs\.twimg\.com\/(?:media|amplify_video_thumb|ext_tw_video_thumb|tweet_video_thumb)\//.test(
+					image,
+				)
+			)
+				media.add(image);
+		}
+	}
+	return {
+		url,
+		quote,
+		author: (name || (handle ? `@${handle}` : "X post"))
+			.slice(0, 160)
+			.toWellFormed(),
+		text: (copy?.textContent?.trim() ?? "").slice(0, 30_000).toWellFormed(),
+		media: [...media]
+			.filter((src) => !videoPosters.has(src) && src.length <= 2048)
+			.slice(0, 4),
+	};
 }

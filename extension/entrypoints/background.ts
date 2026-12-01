@@ -28,6 +28,17 @@ export default defineBackground(() => {
 		void openAccount(tabCookieStore(tab));
 	});
 
+	// The cookie store and current session identify the browser account, including
+	// Firefox containers. Nothing from this cache is written to disk.
+	const chats = new Map<
+		string,
+		{
+			token: string;
+			until: number;
+			result: Promise<ExtensionResponse<unknown>>;
+		}
+	>();
+
 	async function handle(
 		request: ExtensionRequest,
 		storeId: string | undefined,
@@ -41,19 +52,50 @@ export default defineBackground(() => {
 			url: origin,
 			storeId,
 		});
-		if (!cookie)
+		const store = cookie?.storeId ?? storeId ?? "";
+		if (!cookie) {
+			chats.delete(store);
 			return {
 				ok: false,
 				status: 401,
 				message: "Sign in with Telegram to send posts.",
 			};
+		}
 
 		let path: string;
 		let body: string | undefined;
 		switch (request.type) {
-			case "chats":
-				path = "/api/chats";
-				break;
+			case "chats": {
+				const cached = chats.get(store);
+				if (
+					cached?.token === cookie.value &&
+					cached.until > Date.now() &&
+					(!request.payload?.refresh ||
+						cached.until === Number.POSITIVE_INFINITY)
+				)
+					return cached.result;
+				const path = request.payload?.refresh
+					? "/api/chats?refresh=1"
+					: "/api/chats";
+				const result = api(path, cookie.value);
+				const entry = {
+					token: cookie.value,
+					until: Number.POSITIVE_INFINITY,
+					result,
+				};
+				chats.set(store, entry);
+				try {
+					const response = await result;
+					if (response.ok) entry.until = Date.now() + 60_000;
+					return response;
+				} finally {
+					if (
+						entry.until === Number.POSITIVE_INFINITY &&
+						chats.get(store) === entry
+					)
+						chats.delete(store);
+				}
+			}
 			case "share":
 				path = "/api/shares";
 				body = JSON.stringify(request.payload);
@@ -64,10 +106,25 @@ export default defineBackground(() => {
 			default:
 				return { ok: false, status: 400, message: "Unknown Stash action." };
 		}
+		const response = await api(path, cookie.value, body);
+		if (
+			!response.ok &&
+			[401, 403].includes(response.status) &&
+			chats.get(store)?.token === cookie.value
+		)
+			chats.delete(store);
+		return response;
+	}
+
+	async function api(
+		path: string,
+		token: string,
+		body?: string,
+	): Promise<ExtensionResponse<unknown>> {
 		const response = await fetch(`${origin}${path}`, {
 			method: body ? "POST" : "GET",
 			headers: {
-				Authorization: `Bearer ${cookie.value}`,
+				Authorization: `Bearer ${token}`,
 				...(body && { "Content-Type": "application/json" }),
 			},
 			body,

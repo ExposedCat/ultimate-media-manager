@@ -7,9 +7,15 @@ import type {
 	ResponsePayloads,
 	ShareRequest,
 	SharedPost,
+	StashedPost,
 } from "../lib/protocol";
 import { MAX_SELECTION, X_PAGES } from "../lib/settings";
-import { type XPostTarget, xPost, xPostTargets } from "../lib/x-posts";
+import {
+	type XPostTarget,
+	snapshotPost,
+	xPost,
+	xPostTargets,
+} from "../lib/x-posts";
 import pillCss from "./pill.css?inline";
 import "./stash.css";
 
@@ -67,7 +73,7 @@ export default defineContentScript({
 	matches: X_PAGES,
 	runAt: "document_idle",
 	main(ctx) {
-		const selected = new Map<string, string>();
+		const selected = new Map<string, StashedPost>();
 		const buttons = new Map<
 			HTMLElement,
 			{ button: HTMLButtonElement; target: XPostTarget }
@@ -78,6 +84,7 @@ export default defineContentScript({
 		let refreshPending = false;
 		let suppressFocusRefresh = false;
 		let chats: Chat[] = [];
+		let renderedChats: Chat[] | undefined;
 		let status = "";
 		let action: { label: string; run: () => void } | undefined;
 
@@ -108,6 +115,29 @@ export default defineContentScript({
 		shadow.append(pill);
 		document.body.append(host);
 
+		const darkMode = matchMedia("(prefers-color-scheme: dark)");
+		ctx.addEventListener(darkMode, "change", updateTheme);
+		function updateTheme() {
+			for (const node of [document.body, document.documentElement]) {
+				const bg = getComputedStyle(node).backgroundColor;
+				if (bg === "rgba(0, 0, 0, 0)" || bg === "transparent") continue;
+				host.style.setProperty("--stash-surface", bg);
+				const [r = 255, g = 255, b = 255] =
+					bg.match(/[\d.]+/g)?.map(Number) ?? [];
+				host.toggleAttribute(
+					"data-dark",
+					r * 0.299 + g * 0.587 + b * 0.114 < 128,
+				);
+				return;
+			}
+			host.style.removeProperty("--stash-surface");
+			const scheme = getComputedStyle(document.documentElement).colorScheme;
+			host.toggleAttribute(
+				"data-dark",
+				scheme === "dark" || (scheme !== "light" && darkMode.matches),
+			);
+		}
+
 		function syncButtons() {
 			for (const {
 				button,
@@ -122,7 +152,7 @@ export default defineContentScript({
 
 		function paint() {
 			host.hidden = !selected.size && !status;
-			count.textContent = String(selected.size);
+			count.textContent = `${selected.size} selected`;
 			count.setAttribute("aria-label", `${selected.size} selected posts`);
 			notice.textContent = status;
 			actionButton.hidden = !action;
@@ -132,14 +162,20 @@ export default defineContentScript({
 			clear.hidden = sending;
 			clear.title = pending ? "Dismiss share status" : "Clear Stash selection";
 			clear.setAttribute("aria-label", clear.title);
-			targets.replaceChildren();
-			if (!pending) {
-				for (const chat of chats) {
+			const visibleChats = pending ? undefined : chats;
+			if (visibleChats !== renderedChats) {
+				renderedChats = visibleChats;
+				targets.replaceChildren();
+				for (const chat of visibleChats ?? []) {
 					const chatButton = button(`Send to ${chat.name}`, "chat");
 					chatButton.title = chat.name;
-					chatButton.textContent = initials(chat.name);
-					const hue = Math.abs(chat.id) % 360;
-					chatButton.style.setProperty("--hue", String(hue));
+					const avatar = document.createElement("span");
+					avatar.className = "avatar";
+					avatar.textContent = initials(chat.name);
+					const label = document.createElement("span");
+					label.className = "chat-name";
+					label.textContent = chat.name;
+					chatButton.append(avatar, label);
 					if (chat.avatar?.startsWith("data:image/jpeg;base64,")) {
 						const image = document.createElement("img");
 						image.alt = "";
@@ -147,7 +183,7 @@ export default defineContentScript({
 						image.addEventListener("error", () => image.remove(), {
 							once: true,
 						});
-						chatButton.append(image);
+						avatar.append(image);
 					}
 					chatButton.addEventListener("click", (event) => {
 						if (!event.isTrusted || pending || !selected.size) return;
@@ -155,7 +191,7 @@ export default defineContentScript({
 							input: {
 								id: crypto.randomUUID(),
 								chatId: chat.id,
-								urls: [...selected.values()],
+								posts: [...selected.values()],
 							},
 							accepted: false,
 						};
@@ -180,11 +216,25 @@ export default defineContentScript({
 			});
 		}
 
-		async function loadChats(silent = false) {
+		async function loadChats(silent = false, refresh = false) {
 			if (!selected.size || pending) return;
 			const attempt = ++chatLoad;
-			if (!silent) error("Finding chats…");
-			const response = await request("chats", undefined);
+			if (!silent) error("");
+			const loading = setTimeout(() => {
+				if (
+					!silent &&
+					attempt === chatLoad &&
+					!chats.length &&
+					!pending &&
+					selected.size
+				)
+					error("Finding chats…");
+			}, 150);
+			const response = await request(
+				"chats",
+				refresh ? { refresh } : undefined,
+			);
+			clearTimeout(loading);
 			if (attempt !== chatLoad || !selected.size || pending) return;
 			chats = response.ok ? response.data.chats : [];
 			if (!response.ok) {
@@ -192,18 +242,20 @@ export default defineContentScript({
 					response.message,
 					response.status === 401
 						? { label: "Sign in", run: signIn }
-						: { label: "Retry", run: () => void loadChats() },
+						: { label: "Retry", run: () => void loadChats(false, true) },
 				);
 			} else if (!chats.length) {
 				error("No Telegram chats available.", {
 					label: "Refresh",
-					run: () => void loadChats(),
+					run: () => void loadChats(false, true),
 				});
 			} else if (
 				!silent ||
 				!status ||
 				action?.label === "Sign in" ||
-				action?.label === "Refresh"
+				action?.label === "Refresh" ||
+				action?.label === "Retry" ||
+				status === "Finding chats…"
 			) {
 				error("");
 			} else {
@@ -225,10 +277,10 @@ export default defineContentScript({
 			}
 			pending = undefined;
 			sending = false;
-			if (unknown)
-				error("Some deliveries couldn’t be confirmed. Check Telegram.");
+			if (!selected.size) chats = [];
+			if (unknown) error("Delivery couldn’t be confirmed. Check Telegram.");
 			else if (failed)
-				error(`${failed} ${failed === 1 ? "post" : "posts"} couldn’t be sent.`);
+				error("Couldn’t send the selection. Choose a chat to retry.");
 			else error("");
 		}
 
@@ -249,8 +301,6 @@ export default defineContentScript({
 					settle(posts);
 					return;
 				}
-				const sent = posts.filter(({ state }) => state === "sent").length;
-				error(`Sending ${sent}/${posts.length}…`);
 				await new Promise((resolve) => setTimeout(resolve, 1_500));
 				if (ctx.isInvalid) return;
 				response = await request("poll", { id: share.input.id });
@@ -280,7 +330,7 @@ export default defineContentScript({
 			const first = !selected.size;
 			if (selected.has(target.id)) selected.delete(target.id);
 			else if (selected.size < MAX_SELECTION)
-				selected.set(target.id, target.url);
+				selected.set(target.id, snapshotPost(target));
 			else {
 				error(`Choose up to ${MAX_SELECTION} posts.`);
 				return;
@@ -290,6 +340,7 @@ export default defineContentScript({
 				chats = [];
 				error("");
 			} else if (first) {
+				updateTheme();
 				void loadChats();
 			} else {
 				paint();
@@ -369,11 +420,22 @@ export default defineContentScript({
 			if (pending && !sending && action?.label === "Sign in") void send();
 			else void loadChats(true);
 		});
+		const themeObserver = new MutationObserver(() => {
+			if (!host.hidden) updateTheme();
+		});
+		for (const node of [document.body, document.documentElement]) {
+			themeObserver.observe(node, {
+				attributes: true,
+				attributeFilter: ["style", "class", "data-theme", "data-color-mode"],
+			});
+		}
 		ctx.onInvalidated(() => {
+			themeObserver.disconnect();
 			observer.disconnect();
 			host.remove();
 			for (const { button } of buttons.values()) button.remove();
 		});
+		void request("chats", undefined);
 		scan();
 	},
 });
