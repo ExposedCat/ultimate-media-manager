@@ -10,18 +10,26 @@ export type SharedPost = {
 	state: "queued" | "sending" | "sent" | "failed" | "unknown";
 };
 
+export type QueueStatus = {
+	active: number;
+	lastSent: string | null;
+	issue: { input: ShareRequest; state: "failed" | "unknown" } | null;
+};
+
 export type RequestPayloads = {
 	account: undefined;
-	chats: { refresh?: boolean } | undefined;
+	chats: { refresh?: boolean; rerank?: boolean } | undefined;
 	share: ShareRequest;
-	poll: { id: string };
+	queue: undefined;
+	dismiss: { id: string };
 };
 
 export type ResponsePayloads = {
 	account: null;
 	chats: { chats: Chat[] };
 	share: { posts: SharedPost[] };
-	poll: { posts: SharedPost[] };
+	queue: QueueStatus;
+	dismiss: null;
 };
 
 export type ExtensionRequest<

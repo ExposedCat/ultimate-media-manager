@@ -174,8 +174,24 @@ export async function createStashHandler(
 					return json({ message: "Sign in with Telegram to send posts." }, 401);
 				if (path === "/api/chats" && method === "GET") {
 					return json({
-						chats: await chats.list(account, url.searchParams.has("refresh")),
+						chats: await shares.rankedChats(
+							account,
+							url.searchParams.has("refresh"),
+						),
 					});
+				}
+				if (path === "/api/shares" && method === "GET")
+					return json(await shares.queue(account));
+				if (
+					path.startsWith("/api/shares/") &&
+					path.endsWith("/dismiss") &&
+					method === "POST"
+				) {
+					await shares.dismiss(
+						account,
+						path.slice("/api/shares/".length, -"/dismiss".length),
+					);
+					return json(null);
 				}
 				if (path === "/api/shares" && method === "POST") {
 					const input = parseShare(await smallJson(request));
@@ -184,8 +200,8 @@ export async function createStashHandler(
 							{ message: "Choose a chat and up to 20 X posts." },
 							400,
 						);
-					const { posts, status, message } = await shares.start(account, input);
-					return json({ posts, message }, status);
+					const { posts, status } = await shares.start(account, input);
+					return json({ posts }, status);
 				}
 				if (path.startsWith("/api/shares/") && method === "GET") {
 					const share = await shares.get(

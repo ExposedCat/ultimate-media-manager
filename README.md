@@ -147,6 +147,10 @@ playable video URLs can be reused. When X shows a video poster in the browser,
 the bot retrieves the video. Signed-in sessions last 30 days or until you log
 out on the account page.
 
+Choosing a chat saves the selection to your queue. You can share another
+selection immediately or reload X. Stash sends queued selections in order
+and lists your chats by the number of successful shares, with alphabetical ties.
+
 Chat choices come from the bot's MongoDB chat records and current Telegram
 membership and posting permissions. Stash preloads and briefly caches chat choices
 for each account and checks the destination again when you send. Your private

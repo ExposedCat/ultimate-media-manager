@@ -70,6 +70,7 @@ export default defineBackground(() => {
 				if (
 					cached?.token === cookie.value &&
 					cached.until > Date.now() &&
+					!request.payload?.rerank &&
 					(!request.payload?.refresh ||
 						cached.until === Number.POSITIVE_INFINITY)
 				)
@@ -100,8 +101,12 @@ export default defineBackground(() => {
 				path = "/api/shares";
 				body = JSON.stringify(request.payload);
 				break;
-			case "poll":
-				path = `/api/shares/${encodeURIComponent(request.payload.id)}`;
+			case "queue":
+				path = "/api/shares";
+				break;
+			case "dismiss":
+				path = `/api/shares/${encodeURIComponent(request.payload.id)}/dismiss`;
+				body = "{}";
 				break;
 			default:
 				return { ok: false, status: 400, message: "Unknown Stash action." };

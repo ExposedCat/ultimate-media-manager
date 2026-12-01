@@ -3,10 +3,10 @@ import type {
 	Chat,
 	ExtensionRequest,
 	ExtensionResponse,
+	QueueStatus,
 	RequestPayloads,
 	ResponsePayloads,
 	ShareRequest,
-	SharedPost,
 	StashedPost,
 } from "../lib/protocol";
 import { MAX_SELECTION, X_PAGES } from "../lib/settings";
@@ -64,11 +64,6 @@ function initials(name: string) {
 	);
 }
 
-type PendingShare = {
-	input: ShareRequest;
-	accepted: boolean;
-};
-
 export default defineContentScript({
 	matches: X_PAGES,
 	runAt: "document_idle",
@@ -78,7 +73,10 @@ export default defineContentScript({
 			HTMLElement,
 			{ button: HTMLButtonElement; target: XPostTarget }
 		>();
-		let pending: PendingShare | undefined;
+		let pending: ShareRequest | undefined;
+		let queue: QueueStatus = { active: 0, issue: null, lastSent: null };
+		let queuePoll = 0;
+		let pollTimer: ReturnType<typeof setTimeout> | undefined;
 		let sending = false;
 		let chatLoad = 0;
 		let refreshPending = false;
@@ -87,6 +85,7 @@ export default defineContentScript({
 		let renderedChats: Chat[] | undefined;
 		let status = "";
 		let action: { label: string; run: () => void } | undefined;
+		let buttonAction: (() => void) | undefined;
 
 		const host = document.createElement("ummr-stash");
 		host.hidden = true;
@@ -151,18 +150,41 @@ export default defineContentScript({
 		}
 
 		function paint() {
-			host.hidden = !selected.size && !status;
+			const issue = !selected.size && queue.issue;
+			const showIssue = issue && !status;
+			const queueText =
+				queue.active === 1
+					? "1 share in progress"
+					: `${queue.active} shares in progress`;
+			host.hidden = !selected.size && !status && !queue.active && !issue;
+			count.hidden = !selected.size;
+			const next =
+				showIssue && issue.state === "failed"
+					? { label: "Restore selection", run: () => void dismiss(true) }
+					: action;
 			count.textContent = `${selected.size} selected`;
 			count.setAttribute("aria-label", `${selected.size} selected posts`);
-			notice.textContent = status;
-			actionButton.hidden = !action;
-			actionButton.textContent = action?.label ?? "";
-			actionButton.title = action?.label ?? "";
-			actionButton.setAttribute("aria-label", action?.label ?? "");
-			clear.hidden = sending;
-			clear.title = pending ? "Dismiss share status" : "Clear Stash selection";
+			notice.textContent =
+				status ||
+				(showIssue
+					? issue.state === "failed"
+						? "Couldn’t send the selection."
+						: "Delivery unconfirmed. Check Telegram."
+					: queue.active
+						? queueText
+						: "");
+			buttonAction = next?.run;
+			actionButton.hidden = !next;
+			actionButton.textContent = next?.label ?? "";
+			actionButton.title = next?.label ?? "";
+			actionButton.setAttribute("aria-label", next?.label ?? "");
+			clear.hidden = sending || (!selected.size && !status && !issue);
+			clear.title =
+				pending || issue || !selected.size
+					? "Dismiss share status"
+					: "Clear Stash selection";
 			clear.setAttribute("aria-label", clear.title);
-			const visibleChats = pending ? undefined : chats;
+			const visibleChats = pending || !selected.size ? undefined : chats;
 			if (visibleChats !== renderedChats) {
 				renderedChats = visibleChats;
 				targets.replaceChildren();
@@ -188,12 +210,9 @@ export default defineContentScript({
 					chatButton.addEventListener("click", (event) => {
 						if (!event.isTrusted || pending || !selected.size) return;
 						pending = {
-							input: {
-								id: crypto.randomUUID(),
-								chatId: chat.id,
-								posts: [...selected.values()],
-							},
-							accepted: false,
+							id: crypto.randomUUID(),
+							chatId: chat.id,
+							posts: [...selected.values()],
 						};
 						void send();
 					});
@@ -216,7 +235,7 @@ export default defineContentScript({
 			});
 		}
 
-		async function loadChats(silent = false, refresh = false) {
+		async function loadChats(silent = false, refresh = false, rerank = false) {
 			if (!selected.size || pending) return;
 			const attempt = ++chatLoad;
 			if (!silent) error("");
@@ -230,10 +249,7 @@ export default defineContentScript({
 				)
 					error("Finding chats…");
 			}, 150);
-			const response = await request(
-				"chats",
-				refresh ? { refresh } : undefined,
-			);
+			const response = await request("chats", { refresh, rerank });
 			clearTimeout(loading);
 			if (attempt !== chatLoad || !selected.size || pending) return;
 			chats = response.ok ? response.data.chats : [];
@@ -263,63 +279,74 @@ export default defineContentScript({
 			}
 		}
 
-		function settle(posts: SharedPost[]) {
-			let failed = 0;
-			let unknown = 0;
-			for (const { url, state } of posts) {
-				const id = xPost(url)?.id;
-				if (state === "failed") {
-					failed++;
-				} else {
-					if (id) selected.delete(id);
-					if (state === "unknown") unknown++;
+		async function syncQueue() {
+			const attempt = ++queuePoll;
+			clearTimeout(pollTimer);
+			const response = await request("queue", undefined);
+			if (ctx.isInvalid || attempt !== queuePoll) return;
+			if (response.ok) {
+				const changed =
+					response.data.lastSent !== queue.lastSent ||
+					response.data.active < queue.active;
+				queue = response.data;
+				if (changed) {
+					if (selected.size) void loadChats(true, false, true);
+					else void request("chats", { rerank: true });
 				}
+				updateTheme();
+				paint();
+			} else if (response.status === 401) {
+				queue = { active: 0, issue: null, lastSent: null };
+				paint();
+				return;
 			}
-			pending = undefined;
-			sending = false;
-			if (!selected.size) chats = [];
-			if (unknown) error("Delivery couldn’t be confirmed. Check Telegram.");
-			else if (failed)
-				error("Couldn’t send the selection. Choose a chat to retry.");
-			else error("");
+			if (!response.ok || queue.active)
+				pollTimer = setTimeout(syncQueue, response.ok ? 1500 : 5000);
+		}
+
+		async function dismiss(restore = false) {
+			const issue = queue.issue;
+			if (!issue || selected.size || sending) return;
+			if (restore) {
+				for (const post of issue.input.posts) {
+					const id = xPost(post.url)?.id;
+					if (id) selected.set(id, post);
+				}
+				void loadChats();
+			}
+			const result = await request("dismiss", { id: issue.input.id });
+			if (!result.ok) error(result.message);
+			void syncQueue();
 		}
 
 		async function send() {
 			if (!pending || sending) return;
 			sending = true;
-			error("Sending…");
+			error("Queuing…");
 			const share = pending;
-			let response = share.accepted
-				? await request("poll", { id: share.input.id })
-				: await request("share", share.input);
-			while (response.ok && !ctx.isInvalid) {
-				share.accepted = true;
-				const posts = response.data.posts;
-				if (
-					posts.every(({ state }) => state !== "queued" && state !== "sending")
-				) {
-					settle(posts);
-					return;
-				}
-				await new Promise((resolve) => setTimeout(resolve, 1_500));
-				if (ctx.isInvalid) return;
-				response = await request("poll", { id: share.input.id });
-			}
-			if (response.ok || ctx.isInvalid) return;
+			const response = await request("share", share);
+			if (ctx.isInvalid) return;
 			sending = false;
-			const rejected =
-				!share.accepted && [400, 401, 403, 429].includes(response.status);
+			if (response.ok) {
+				chatLoad++;
+				pending = undefined;
+				selected.clear();
+				chats = [];
+				queue = { ...queue, active: queue.active + 1 };
+				error("");
+				void syncQueue();
+				return;
+			}
+			const rejected = [400, 401, 403, 429].includes(response.status);
 			if (rejected) pending = undefined;
 			if (response.status === 401) {
 				chats = [];
 				error(response.message, { label: "Sign in", run: signIn });
 			} else if (rejected) {
-				if (response.status === 403)
-					chats = chats.filter(({ id }) => id !== share.input.chatId);
 				error(response.message);
 			} else {
-				error("Delivery status unavailable.", {
-					label: "Check share",
+				error("Couldn’t confirm the share was queued.", {
+					label: "Retry",
 					run: () => void send(),
 				});
 			}
@@ -391,6 +418,10 @@ export default defineContentScript({
 
 		clear.addEventListener("click", (event) => {
 			if (!event.isTrusted || sending) return;
+			if (!selected.size && queue.issue && !status) {
+				void dismiss();
+				return;
+			}
 			chatLoad++;
 			selected.clear();
 			pending = undefined;
@@ -398,7 +429,7 @@ export default defineContentScript({
 			error("");
 		});
 		actionButton.addEventListener("click", (event) => {
-			if (event.isTrusted) action?.run();
+			if (event.isTrusted) buttonAction?.();
 		});
 		const observer = new MutationObserver(() => {
 			if (refreshPending) return;
@@ -414,6 +445,7 @@ export default defineContentScript({
 		ctx.addEventListener(window, "focus", () => {
 			if (suppressFocusRefresh) return;
 			suppressFocusRefresh = true;
+			void syncQueue();
 			setTimeout(() => {
 				suppressFocusRefresh = false;
 			}, 1_000);
@@ -430,11 +462,13 @@ export default defineContentScript({
 			});
 		}
 		ctx.onInvalidated(() => {
+			clearTimeout(pollTimer);
 			themeObserver.disconnect();
 			observer.disconnect();
 			host.remove();
 			for (const { button } of buttons.values()) button.remove();
 		});
+		void syncQueue();
 		void request("chats", undefined);
 		scan();
 	},
