@@ -70,7 +70,10 @@ function configuredOrigin(value: string) {
 	return url.origin;
 }
 
-async function downloadExtension(browser: "chromium" | "firefox") {
+async function downloadExtension(
+	browser: "chromium" | "firefox",
+	install = false,
+) {
 	try {
 		const file = await Deno.open(
 			new URL(`./public/stash-${browser}.zip`, import.meta.url),
@@ -78,8 +81,10 @@ async function downloadExtension(browser: "chromium" | "firefox") {
 		);
 		return new Response(file.readable, {
 			headers: {
-				"Content-Type": "application/zip",
-				"Content-Disposition": `attachment; filename="stash-${browser}.zip"`,
+				"Content-Type": install ? "application/x-xpinstall" : "application/zip",
+				"Content-Disposition": install
+					? 'inline; filename="stash-firefox.xpi"'
+					: `attachment; filename="stash-${browser}.zip"`,
 				"Cache-Control": "public, max-age=300",
 				"X-Content-Type-Options": "nosniff",
 			},
@@ -123,6 +128,7 @@ export async function createStashHandler(
 					account,
 					auth.configured,
 					url.searchParams.has("login_error"),
+					request.headers,
 				);
 			}
 			if (path === "/stash.css" && method === "GET") return accountStyles();
@@ -131,6 +137,9 @@ export async function createStashHandler(
 			}
 			if (path === "/downloads/stash-firefox.zip" && method === "GET") {
 				return await downloadExtension("firefox");
+			}
+			if (path === "/downloads/stash-firefox.xpi" && method === "GET") {
+				return await downloadExtension("firefox", true);
 			}
 			if (
 				method === "POST" &&

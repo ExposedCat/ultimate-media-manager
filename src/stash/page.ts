@@ -12,17 +12,55 @@ function initials(name: string) {
 		.toUpperCase();
 }
 
+function extensionBrowser(headers: Headers) {
+	const agent = headers.get("User-Agent") ?? "";
+	if (
+		/\b(?:Android|Mobile|Tablet|iPhone|iPad|iPod)\b/i.test(agent) ||
+		headers.get("Sec-CH-UA-Mobile") === "?1" ||
+		headers.get("Sec-CH-UA-Platform") === '"Android"'
+	)
+		return;
+
+	const firefox = /\bFirefox\/(\d+)/.exec(agent);
+	if (firefox && /\bGecko\/\d+/.test(agent)) {
+		return Number(firefox[1]) >= 140 ? "firefox" : undefined;
+	}
+	if (
+		/\b(?:Chrome|Chromium)\/\d+/.test(agent) ||
+		/"Chromium";v="/.test(headers.get("Sec-CH-UA") ?? "")
+	)
+		return "chromium";
+}
+
+function extensionActions(headers: Headers) {
+	const browser = extensionBrowser(headers);
+	const alternatives = !browser;
+	const firefox = `<a class="extension-button" href="/downloads/stash-firefox.xpi">${alternatives ? "Install for Firefox / Zen" : "Install extension"}</a>
+		<details><summary>Firefox / Zen install help</summary>
+			<p>The XPI requires support for unsigned add-ons. To load it temporarily in desktop Firefox, <a href="/downloads/stash-firefox.zip">download the ZIP</a> and choose <strong>Load Temporary Add-on</strong> under <strong>This Firefox</strong> in <code>about:debugging</code>.</p>
+		</details>`;
+	const chromium = `<a class="extension-button" href="/downloads/stash-chromium.zip">${alternatives ? "Download for Chromium" : "Download extension"}</a>
+		<details><summary>Chrome, Edge and Brave install help</summary>
+			<p>Unzip the download. On your browser’s extensions page, turn on <strong>Developer mode</strong>, choose <strong>Load unpacked</strong> and select the extracted folder.</p>
+		</details>`;
+	return `<section class="extensions" aria-label="Browser extension">${browser === "firefox" ? firefox : browser === "chromium" ? chromium : firefox + chromium}</section>`;
+}
+
 export function accountPage(
 	account: StashAccount | null,
 	configured: boolean,
 	loginError: boolean,
+	headers: Headers,
 ) {
+	const extension = extensionActions(headers);
 	const content = account
 		? `<div class="avatar" aria-hidden="true">${escapeHtml(initials(account.name))}${account.picture ? `<img src="${escapeHtml(account.picture)}" alt="">` : ""}</div>
 			<h1>${escapeHtml(account.name)}</h1>
+			${extension}
 			<form action="/auth/logout" method="post"><button class="logout" type="submit">Log out</button></form>`
 		: `<form action="/auth/telegram" method="post"><button class="sign-in" type="submit"${configured ? "" : " disabled"}>${paperPlane} Sign in with Telegram</button></form>
-			${!configured ? '<p role="status">Telegram sign-in is awaiting setup.</p>' : loginError ? '<p role="status">Telegram sign-in didn’t complete. Please try again.</p>' : ""}`;
+			${!configured ? '<p role="status">Telegram sign-in is awaiting setup.</p>' : loginError ? '<p role="status">Telegram sign-in didn’t complete. Please try again.</p>' : ""}
+			${extension}`;
 
 	return new Response(
 		`<!doctype html>
@@ -32,7 +70,7 @@ export function accountPage(
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="theme-color" content="#07070e">
 	<title>Stash</title>
-	<link rel="stylesheet" href="/stash.css">
+	<link rel="stylesheet" href="/stash.css?v=2">
 </head>
 <body><main aria-label="Stash account">${content}</main></body>
 </html>`,
@@ -78,7 +116,7 @@ main {
 	padding: 2rem 0;
 	text-align: center;
 }
-button {
+button, .extension-button {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -90,15 +128,22 @@ button {
 	cursor: pointer;
 	transition: background-color .18s ease, box-shadow .18s ease;
 }
-button:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
-.sign-in {
+button:focus-visible, .extensions :focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+.sign-in, .extension-button {
 	color: #071024;
 	background: #d7edff;
 	border: 1px solid #eef7ff;
 	box-shadow: 0 12px 55px #4e70ce54, 0 2px 6px #0005;
 }
-.sign-in:hover:not(:disabled) { background: white; box-shadow: 0 12px 65px #6c8efa8a; }
+.sign-in:hover:not(:disabled), .extension-button:hover { background: white; box-shadow: 0 12px 65px #6c8efa8a; }
 .sign-in:disabled { opacity: .63; cursor: default; }
+.extension-button { text-decoration: none; }
+.extensions { display: grid; justify-items: center; gap: .6rem; }
+.extensions details { color: #d2c8e3; font-size: .85rem; max-width: 22rem; }
+.extensions summary { cursor: pointer; }
+.extensions details p { margin: .55rem 0 .25rem; font-size: inherit; line-height: 1.5; }
+.extensions details a { color: #d7edff; }
+.extensions details + .extension-button { margin-top: .45rem; }
 .logout { color: #f9f8ff; background: #e4d7ff13; border: 1px solid #e4d7ff4b; }
 .logout:hover { background: #e4d7ff25; }
 h1 { margin: 0; font-size: clamp(1.4rem, 5vw, 2.1rem); overflow-wrap: anywhere; }
@@ -118,7 +163,7 @@ p { margin: 0; color: #d2c8e3; font-size: .92rem; }
 	font-weight: 650;
 }
 .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-@media (prefers-reduced-motion: reduce) { button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { button, .extension-button { transition: none; } }
 `;
 
 export function accountStyles() {

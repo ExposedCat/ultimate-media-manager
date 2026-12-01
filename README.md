@@ -161,15 +161,14 @@ npm run check
 npm run zip
 ```
 
-The deployed site serves the resulting packages at
-[`/downloads/stash-chromium.zip`](https://ummr.mercat-pumpkinseed.ts.net/downloads/stash-chromium.zip)
-and
-[`/downloads/stash-firefox.zip`](https://ummr.mercat-pumpkinseed.ts.net/downloads/stash-firefox.zip).
-For Chrome or another Chromium browser, unzip the archive and use **Load
-unpacked** under Developer mode on the extensions page. For Firefox, use
-**Load Temporary Add-on** in `about:debugging#/runtime/this-firefox`. A permanent
-Firefox install requires a signed build. Installing Stash opens its hosted
-account page. The toolbar icon opens the account page again.
+Open the [Stash account page](https://ummr.mercat-pumpkinseed.ts.net/) to install
+the extension for your browser. The Firefox and Zen button opens the unsigned
+XPI in browsers that allow unsigned add-ons. Desktop Firefox also supports
+loading the ZIP with **Load Temporary Add-on** in
+`about:debugging#/runtime/this-firefox`. For Chromium browsers, download and
+unzip the archive, then select **Load unpacked** under **Developer mode** on your
+extensions page. The extension opens its account page on install and when you
+click its toolbar icon.
 
 To point a local build at another server, set `WXT_STASH_ORIGIN` to the same
 origin as that server's `STASH_ORIGIN`.
