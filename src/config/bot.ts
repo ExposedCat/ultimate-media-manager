@@ -143,6 +143,7 @@ export async function startBot(database: Database) {
 	]);
 
 	await bot.api.deleteWebhook();
+	await bot.init();
 
-	return run(bot);
+	return { bot, i18n, runner: run(bot) };
 }

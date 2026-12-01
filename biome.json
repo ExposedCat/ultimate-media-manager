@@ -6,6 +6,12 @@
 		"useIgnoreFile": false
 	},
 	"files": {
+		"ignore": [
+			"extension/.output",
+			"extension/.wxt",
+			"extension/node_modules",
+			"extension/package-lock.json"
+		],
 		"ignoreUnknown": false
 	},
 	"formatter": {

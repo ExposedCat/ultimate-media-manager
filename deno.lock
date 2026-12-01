@@ -12,6 +12,7 @@
     "npm:@opentelemetry/api@^1.9.1": "1.9.1",
     "npm:@postfetch/core@0.15": "0.15.0",
     "npm:grammy@1.46.0": "1.46.0",
+    "npm:jose@6.2.19": "6.2.19",
     "npm:marked@18.1.0": "18.1.0",
     "npm:mongodb@4.17.2": "4.17.2"
   },
@@ -1222,6 +1223,9 @@
     "ip-address@10.2.0": {
       "integrity": "sha512-/+S6j4E9AHvW9SWMSEY9Xfy66O5PWvVEJ08O0y5JGyEKQpojb0K0GKpz/v5HJ/G0vi3D2sjGK78119oXZeE0qA=="
     },
+    "jose@6.2.19": {
+      "integrity": "sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q=="
+    },
     "js-yaml@4.1.1": {
       "integrity": "sha512-qQKT4zQxXl8lLwBtHMWwaTcGfFOZviOJet3Oy/xmGk2gZH677CJM9EvtfdSkgWcATZhj/55JZ0rmy3myCT5lsA==",
       "dependencies": [
@@ -1355,6 +1359,7 @@
       "npm:@opentelemetry/api@^1.9.1",
       "npm:@postfetch/core@0.15",
       "npm:grammy@1.46.0",
+      "npm:jose@6.2.19",
       "npm:marked@18.1.0",
       "npm:mongodb@4.17.2"
     ]

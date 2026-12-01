@@ -23,6 +23,8 @@ services:
     build:
       context: .
       dockerfile: Containerfile
+      args:
+        WXT_STASH_ORIGIN: "${STASH_ORIGIN:-https://ummr.mercat-pumpkinseed.ts.net}"
     image: localhost/ultimate-media-manager:latest
     container_name: ultimate-media-manager-app
     restart: always
@@ -30,17 +32,38 @@ services:
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://signoz-ingester:4318
       WARP_PROXY: socks5://warp:1080
+      STASH_ORIGIN: "${STASH_ORIGIN:-https://ummr.mercat-pumpkinseed.ts.net}"
+    ports:
+      - "127.0.0.1:4832:3000"
     depends_on:
       warp:
         condition: service_healthy
     networks:
       - dev-infra
     healthcheck:
-      test: [ "CMD", "deno", "eval", "const response = await fetch('http://127.0.0.1:3000').catch(() => null); Deno.exit(response?.ok ? 0 : 1)" ]
+      test: [ "CMD", "deno", "eval", "const response = await fetch('http://127.0.0.1:3000/health').catch(() => null); Deno.exit(response?.ok ? 0 : 1)" ]
       interval: 1s
       timeout: 2s
       retries: 5
       start_period: 3s
+
+  tailscale:
+    image: docker.io/tailscale/tailscale:stable
+    container_name: ummr-tailscale
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      TS_HOSTNAME: ummr
+      TS_AUTH_ONCE: "true"
+      TS_ACCEPT_DNS: "false"
+      TS_USERSPACE: "true"
+      TS_BOOT_TIMEOUT: 10m
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SOCKET: /var/run/tailscale/tailscaled.sock
+      TS_SERVE_CONFIG: /etc/tailscale/serve.json
+    volumes:
+      - ummr-tailscale-state:/var/lib/tailscale
+      - ./tailscale/config:/etc/tailscale:ro,Z
 
 networks:
   dev-infra:
@@ -49,3 +72,8 @@ networks:
 
 volumes:
   warp-state:
+  ummr-tailscale-state:
+
+x-pm3:
+  ummr:
+    required_services: [app, warp]

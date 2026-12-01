@@ -135,3 +135,64 @@ a translation to the first language, then English, then keeps the original if
 both requests fail. Quotes, parent posts and requested X replies follow the same
 rule. Video audio and other platforms are unchanged. Cached captions are kept
 separately for each ordered language list.
+
+## Stash browser extension
+
+Stash adds a button next to X posts, replies, and embedded quotes. Select the
+items you want to share, then click a Telegram chat in the top-right pill. The
+bot sends each selected item using its standard X download and caption
+formatting. The extension only submits the selected post URLs and destination
+when you click a chat. Signed-in sessions last 30 days or until you log out on
+the account page.
+
+Chat choices come from the bot's MongoDB chat records and current Telegram
+membership and posting permissions. Your private chat with the bot appears
+after you have messaged it. For groups where the bot cannot check membership,
+grant it administrator access to enable reliable membership lookup.
+
+### Build and install
+
+Use Node.js 24 to build the WXT extension locally.
+
+```sh
+cd extension
+npm ci
+npm run check
+npm run zip
+```
+
+The deployed site serves the resulting packages at
+[`/downloads/stash-chromium.zip`](https://ummr.mercat-pumpkinseed.ts.net/downloads/stash-chromium.zip)
+and
+[`/downloads/stash-firefox.zip`](https://ummr.mercat-pumpkinseed.ts.net/downloads/stash-firefox.zip).
+For Chrome or another Chromium browser, unzip the archive and use **Load
+unpacked** under Developer mode on the extensions page. For Firefox, use
+**Load Temporary Add-on** in `about:debugging#/runtime/this-firefox`. A permanent
+Firefox install requires a signed build. Installing Stash opens its hosted
+account page. The toolbar icon opens the account page again.
+
+To point a local build at another server, set `WXT_STASH_ORIGIN` to the same
+origin as that server's `STASH_ORIGIN`.
+
+### Host Stash
+
+The existing `ummr` PM3 project builds the extension and serves the account page
+on `127.0.0.1:4832`. The separate `ummr-tailscale` container serves it over
+HTTPS via Funnel. Its Tailscale identity survives redeployments in
+`ummr-tailscale-state`. On the first deployment, authorize the new `ummr` device
+using the login URL from `pm3 logs ummr tailscale --once`.
+
+In [@BotFather](https://t.me/BotFather), open the bot's **Login Widget** settings
+and add both the origin and the exact callback to **Allowed URLs**.
+
+- Origin `https://ummr.mercat-pumpkinseed.ts.net`
+- Callback `https://ummr.mercat-pumpkinseed.ts.net/auth/telegram/callback`
+
+Set `STASH_TELEGRAM_CLIENT_SECRET` in the server's ignored `.env` and set
+`STASH_TELEGRAM_CLIENT_ID` if BotFather gives a client ID different from the bot's
+numeric ID. Use Telegram's RS256 (default) or ES256 signing algorithm. Redeploy
+with `pm3 restart ummr -d`. For another hostname, set `STASH_ORIGIN` to its HTTPS
+origin before building the container and register the corresponding callback.
+
+[Telegram Login setup](https://core.telegram.org/bots/telegram-login) ·
+[Tailscale Funnel configuration](https://tailscale.com/docs/features/containers/docker/docker-params)

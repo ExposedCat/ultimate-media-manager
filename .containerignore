@@ -3,3 +3,6 @@
 build
 node_modules
 tsconfig.tsbuildinfo
+extension/node_modules
+extension/.wxt
+extension/.output

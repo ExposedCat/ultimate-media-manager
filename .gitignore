@@ -1,6 +1,8 @@
 # Built application
 build/
 tsconfig.tsbuildinfo
+extension/.wxt/
+extension/.output/
 
 # Built dependencies
 node_modules

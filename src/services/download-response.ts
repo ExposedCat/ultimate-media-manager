@@ -1,5 +1,5 @@
 import { escapeHtml } from "../helpers/html.ts";
-import type { CustomContext } from "../types/context.ts";
+import type { DownloadContext } from "../types/context.ts";
 import {
 	type PostCaptionMeta,
 	buildPostCaption,
@@ -60,8 +60,13 @@ export function responseMediaKind(
 		: media.kind;
 }
 
+type DownloadResponseContext = Pick<
+	DownloadContext,
+	"chat" | "guestMessage" | "objects" | "i18n"
+>;
+
 export function responseCaptionEnabled(
-	ctx: CustomContext,
+	ctx: DownloadResponseContext,
 	sourceType: SourceType,
 ) {
 	return captionEnabled(getResponseSettings(ctx), sourceType);
@@ -84,7 +89,7 @@ function captionPostUrl(data: DownloadResponseData): string {
 }
 
 function getPromoText(
-	ctx: CustomContext,
+	ctx: DownloadResponseContext,
 	data: DownloadResponseData,
 	kind: string,
 	meta?: PostCaptionMeta | null,
@@ -103,7 +108,7 @@ function getPromoText(
 }
 
 export function buildDownloadResponseText(
-	ctx: CustomContext,
+	ctx: DownloadResponseContext,
 	data: DownloadResponseData,
 	mediaKind: DownloadResponseMediaKind | null,
 	title?: string,
@@ -121,7 +126,7 @@ export function buildDownloadResponseText(
 }
 
 export function buildDownloadResponseBaseText(
-	ctx: CustomContext,
+	ctx: DownloadResponseContext,
 	data: DownloadResponseData,
 	mediaKind: DownloadResponseMediaKind | null,
 	_title?: string,
@@ -155,7 +160,7 @@ export function buildDownloadResponseBaseText(
 }
 
 export async function buildDownloadResponse(
-	ctx: CustomContext,
+	ctx: DownloadResponseContext,
 	data: DownloadResponseData,
 ): Promise<DownloadResponse> {
 	console.info("[DownloadResponse] Building response", {

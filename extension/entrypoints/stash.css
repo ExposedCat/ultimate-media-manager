@@ -1,0 +1,47 @@
+.ummr-stash-button {
+	position: relative;
+	z-index: 1;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex: 0 0 auto;
+	box-sizing: border-box;
+	padding: 0 7px;
+	min-height: 26px;
+	border: 1px solid transparent;
+	border-radius: 999px;
+	color: inherit;
+	background: transparent;
+	font: 600 12px / 1 system-ui, sans-serif;
+	cursor: pointer;
+	vertical-align: middle;
+	white-space: nowrap;
+}
+.ummr-stash-button:hover,
+.ummr-stash-button[aria-pressed="true"] {
+	border-color: #9682ef70;
+	background: #8a6afa25;
+}
+.ummr-stash-button:focus-visible {
+	outline: 2px solid #9a84ff;
+	outline-offset: 1px;
+}
+.ummr-stash-button:disabled {
+	cursor: progress;
+	opacity: 0.7;
+}
+.ummr-stash-button svg {
+	width: 13px;
+	height: 13px;
+}
+.ummr-stash-button[data-quote] {
+	margin-inline-start: auto;
+}
+.ummr-stash-button[data-quote] span {
+	display: none;
+}
+.ummr-stash-button[data-corner] {
+	position: absolute;
+	inset-block-start: 4px;
+	inset-inline-end: 6px;
+}

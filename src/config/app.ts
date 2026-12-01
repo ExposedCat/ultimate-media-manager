@@ -1,6 +1,7 @@
 // TODO: Use path aliases
 import type { RunnerHandle } from "@grammyjs/runner";
 import type { MongoClient } from "mongodb";
+import { createStashHandler } from "../stash/server.ts";
 
 import { startBot } from "./bot.ts";
 import { connectToDb } from "./database.ts";
@@ -46,8 +47,14 @@ export async function startApp() {
 	try {
 		const { database, client } = await connectToDb();
 		try {
-			const runner = await startBot(database);
-			const healthServer = startHealthServer();
+			const { bot, i18n, runner } = await startBot(database);
+			const stashHandler = await createStashHandler(
+				database,
+				client.db(),
+				bot,
+				i18n,
+			);
+			const healthServer = startHealthServer(stashHandler);
 			setupShutdown(runner, client, healthServer);
 			runner.task()?.catch((error) => {
 				console.error("Error occurred while running the bot:", error);

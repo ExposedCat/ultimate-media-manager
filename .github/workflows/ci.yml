@@ -16,6 +16,22 @@ jobs:
           deno-version: v2.x
       - run: deno task verify
 
+  extension:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run zip
+
   live:
     # one job per platform for at-a-glance visibility, downloading through WARP; non-gating
     name: live (${{ matrix.platform }})

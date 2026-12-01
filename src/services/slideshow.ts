@@ -1,8 +1,8 @@
-import type { CustomContext } from "../types/context.ts";
+import type { DownloadSettingsContext } from "../types/context.ts";
 import type { Settings } from "../types/database.ts";
 import { DEFAULT_SETTINGS } from "./chat.ts";
 
-export function getResponseSettings(ctx: CustomContext): Settings {
+export function getResponseSettings(ctx: DownloadSettingsContext): Settings {
 	if (ctx.guestMessage && ctx.chat?.type === "private") {
 		return (
 			ctx.objects?.guestReceiverUser?.settings ??
@@ -27,6 +27,6 @@ export function slideshowDelay(settings?: Partial<Settings>): number {
 		: DEFAULT_SETTINGS.slideshowDelay;
 }
 
-export function responseSlideshowDelay(ctx: CustomContext): number {
+export function responseSlideshowDelay(ctx: DownloadSettingsContext): number {
 	return slideshowDelay(getResponseSettings(ctx));
 }

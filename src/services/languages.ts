@@ -1,4 +1,4 @@
-import type { CustomContext } from "../types/context.ts";
+import type { DownloadSettingsContext } from "../types/context.ts";
 import type { Settings } from "../types/database.ts";
 import { DEFAULT_SETTINGS } from "./chat.ts";
 import { getResponseSettings } from "./slideshow.ts";
@@ -24,6 +24,6 @@ export function enabledLanguages(settings?: Partial<Settings>): string[] {
 		: [...DEFAULT_SETTINGS.languages];
 }
 
-export function responseLanguages(ctx: CustomContext): string[] {
+export function responseLanguages(ctx: DownloadSettingsContext): string[] {
 	return enabledLanguages(getResponseSettings(ctx));
 }

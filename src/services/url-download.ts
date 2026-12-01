@@ -1,6 +1,6 @@
 import type { InputRichMessageWithoutUpload } from "grammy/types";
 import { sliceUtf16 } from "../helpers/text.ts";
-import type { CustomContext } from "../types/context.ts";
+import type { DownloadContext } from "../types/context.ts";
 import { cacheDownloadedMedia } from "./cache-media.ts";
 import {
 	type MessageLike,
@@ -46,7 +46,7 @@ import {
 
 type InputMatcherOrResult = InputMatcher | MatchInputResult;
 
-function buildReplyExtra(ctx: CustomContext) {
+function buildReplyExtra(ctx: DownloadContext) {
 	const message = ctx.msg as
 		| (MessageLike & {
 				is_topic_message?: boolean;
@@ -69,7 +69,7 @@ function buildReplyExtra(ctx: CustomContext) {
 }
 
 async function replyWithCachedMedia(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	media: CachedMedia,
 	baseText: string,
 	baseTextWithoutComments: string,
@@ -91,7 +91,7 @@ async function replyWithCachedMedia(
 	);
 }
 
-async function reactWithEyes(ctx: CustomContext) {
+async function reactWithEyes(ctx: DownloadContext) {
 	if (!ctx.chat || !ctx.msg?.message_id || ctx.guestMessage) {
 		return;
 	}
@@ -113,7 +113,7 @@ async function reactWithEyes(ctx: CustomContext) {
 	}
 }
 
-type GuestQueryResult = Parameters<CustomContext["answerGuestQuery"]>[0];
+type GuestQueryResult = Parameters<DownloadContext["answerGuestQuery"]>[0];
 type CaptionAuthor = {
 	userId: number;
 	userName: string;
@@ -138,21 +138,21 @@ function stripHtml(text: string) {
 	return text.replace(/<[^>]+>/g, "").trim();
 }
 
-function buildMediaSendFailureText(ctx: CustomContext, error: unknown) {
+function buildMediaSendFailureText(ctx: DownloadContext, error: unknown) {
 	const failure = classifyMediaSendFailure(error);
 	return ctx.i18n.t(`error.send.${failure.reason}`, {
 		code: failure.code,
 	});
 }
 
-function buildResultSendFailureText(ctx: CustomContext, error: unknown) {
+function buildResultSendFailureText(ctx: DownloadContext, error: unknown) {
 	return ctx.i18n.t("error.send.resultUnknown", {
 		code: getFailureCode(error),
 	});
 }
 
 function buildDownloadFailureText(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	result: DownloadResponse,
 ) {
 	if (result.reason && USER_FACING_REASONS.has(result.reason)) {
@@ -168,7 +168,7 @@ function buildDownloadFailureText(
 }
 
 function buildUnexpectedDownloadFailureText(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	error: unknown,
 ) {
 	return ctx.i18n.t("error.downloadFailed", {
@@ -177,7 +177,7 @@ function buildUnexpectedDownloadFailureText(
 }
 
 async function replyWithMediaSendFailure(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	error: unknown,
 	replyExtra: ReturnType<typeof buildReplyExtra>,
 ) {
@@ -199,7 +199,7 @@ const USER_FACING_REASONS = new Set([
 ]);
 
 async function replyWithDownloadFailure(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	result: DownloadResponse,
 	replyExtra: ReturnType<typeof buildReplyExtra>,
 ) {
@@ -211,7 +211,7 @@ async function replyWithDownloadFailure(
 
 // Text-only posts still use the same rich structure, just without media blocks.
 async function replyWithText(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	result: DownloadResponse,
 	replyExtra: ReturnType<typeof buildReplyExtra>,
 ) {
@@ -248,7 +248,7 @@ function buildResultRichData<T>(
 }
 
 async function replyWithRichFallback(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	data: RichMessageData,
 	replyExtra: ReturnType<typeof buildReplyExtra>,
 ) {
@@ -288,7 +288,7 @@ function buildGuestRichArticleResult(
 }
 
 async function answerGuestRichMessageWithFallback(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	data: RichMessageData<string>,
 	text: string,
 ) {
@@ -303,7 +303,7 @@ async function answerGuestRichMessageWithFallback(
 }
 
 async function answerGuestFailure(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	text: string,
 	sourceType: string,
 	url: string,
@@ -326,7 +326,7 @@ async function answerGuestFailure(
 }
 
 async function answerGuestQueryWithCachedMedia(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	media: CachedMedia,
 	text: string,
 	baseText: string,
@@ -374,7 +374,7 @@ async function answerGuestQueryWithCachedMedia(
 }
 
 async function buildGuestQueryData(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	result: DownloadResponse,
 	url: string,
 ): Promise<RichMessageData<string>> {
@@ -399,7 +399,7 @@ async function buildGuestQueryData(
 }
 
 function getCaptionAuthor(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	sourceMessage: MessageLike | null | undefined,
 ): CaptionAuthor | null {
 	const sourceUser = (sourceMessage as MessageWithAuthor | null | undefined)
@@ -427,7 +427,7 @@ function getCaptionAuthor(
 }
 
 async function answerGuestQuery(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	result: DownloadResponse,
 	sourceType: string,
 	url: string,
@@ -490,7 +490,7 @@ async function answerGuestQuery(
 }
 
 export async function downloadMatchedUrl(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	inputUrl: string,
 	matcherOrResult: InputMatcherOrResult = matchInput,
 	sourceMessage: MessageLike | null | undefined = ctx.msg,
@@ -523,7 +523,7 @@ export async function downloadMatchedUrl(
 	});
 	const finish = (result: boolean) => {
 		try {
-			ctx.telemetry.event("download", {
+			ctx.telemetry?.event("download", {
 				platform: type,
 				url,
 				result,

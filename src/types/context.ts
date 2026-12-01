@@ -40,3 +40,21 @@ export type CustomContext = Context &
 	I18nContextFlavor &
 	OpenTelemetryContext<SpanDefinitions, BotTelemetryEvents> &
 	SessionFlavor<unknown>;
+
+export type DownloadSettingsContext = Pick<
+	CustomContext,
+	"chat" | "guestMessage" | "objects"
+>;
+
+export type DownloadContext = DownloadSettingsContext &
+	Pick<
+		CustomContext,
+		| "api"
+		| "msg"
+		| "from"
+		| "i18n"
+		| "reply"
+		| "replyWithRichMessage"
+		| "answerGuestQuery"
+	> &
+	Partial<Pick<CustomContext, "telemetry">>;

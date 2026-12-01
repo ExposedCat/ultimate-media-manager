@@ -1,5 +1,5 @@
 import { APP_ENV } from "../config/env.ts";
-import type { CustomContext } from "../types/context.ts";
+import type { DownloadContext } from "../types/context.ts";
 import type { DownloadedMedia } from "./download-media.ts";
 import { responseLanguages } from "./languages.ts";
 import {
@@ -13,7 +13,7 @@ import { buildRichMessage } from "./rich-message.ts";
 import { responseSlideshowDelay } from "./slideshow.ts";
 
 export async function cacheDownloadedMedia(
-	ctx: CustomContext,
+	ctx: DownloadContext,
 	media: DownloadedMedia,
 	sourceUrl?: string,
 ): Promise<CachedMedia | null> {
