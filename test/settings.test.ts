@@ -1,8 +1,4 @@
-import {
-	assertEquals,
-	assertRejects,
-	assertStringIncludes,
-} from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 import { Api, Context } from "grammy";
 import type { InputRichMessage } from "grammy/types";
 import { APP_ENV } from "../src/config/env.ts";
@@ -172,34 +168,22 @@ function callbackContext(
 	return { ...base, ctx, edits, answers };
 }
 
-Deno.test("settings show status buttons and delay choices without command links", async () => {
+test("settings show status buttons and delay choices without command links", async () => {
 	const { ctx, replies } = settingsContext("/settings");
 	await settingsController.middleware()(ctx, () => Promise.resolve());
 	const html = replies[0].options;
-	assertEquals(html.includes("/set_"), false);
-	assertEquals((html.match(/data="settings:toggle:/g) ?? []).length, 9);
-	assertStringIncludes(
-		html,
-		'<p>option.cleanup <tg-button type="callback_data" style="success" data="settings:toggle:clp">Enabled</tg-button></p>',
-	);
-	assertEquals(html.includes("settings:toggle:err"), false);
-	assertStringIncludes(
-		html,
-		'style="primary" data="settings:delay:5">5s</tg-button>',
-	);
-	assertEquals((html.match(/<tg-button-row>/g) ?? []).length, 2);
-	assertStringIncludes(
-		html,
-		'<p>option.slideshow <tg-button type="callback_data" style="success" data="settings:toggle:sld">Enabled</tg-button></p>\n<tg-button-row>',
-	);
+	expect(html.includes("/set_")).toEqual(false);
+	expect((html.match(/data="settings:toggle:/g) ?? []).length).toEqual(9);
+	expect(html).toContain('<p>option.cleanup <tg-button type="callback_data" style="success" data="settings:toggle:clp">Enabled</tg-button></p>');
+	expect(html.includes("settings:toggle:err")).toEqual(false);
+	expect(html).toContain('style="primary" data="settings:delay:5">5s</tg-button>');
+	expect((html.match(/<tg-button-row>/g) ?? []).length).toEqual(2);
+	expect(html).toContain('<p>option.slideshow <tg-button type="callback_data" style="success" data="settings:toggle:sld">Enabled</tg-button></p>\n<tg-button-row>');
 	for (let seconds = 1; seconds <= 10; seconds++)
-		assertStringIncludes(
-			html,
-			`data="settings:delay:${seconds}">${seconds}s</tg-button>`,
-		);
+		expect(html).toContain(`data="settings:delay:${seconds}">${seconds}s</tg-button>`);
 });
 
-Deno.test("status clicks persist each boolean setting and update the original message in both directions", async () => {
+test("status clicks persist each boolean setting and update the original message in both directions", async () => {
 	for (const scope of ["private", "group"] as const) {
 		for (const [id, key] of [
 			["clp", "cleanup"],
@@ -217,32 +201,26 @@ Deno.test("status clicks persist each boolean setting and update the original me
 			);
 			for (const enabled of [false, true]) {
 				await settingsController.middleware()(ctx, () => Promise.resolve());
-				assertEquals(writes.at(-1), {
+				expect(writes.at(-1)).toEqual({
 					collection: scope === "private" ? "user" : "chat",
 					filter: scope === "private" ? { userId: 42 } : { chatId: -42 },
 					update: { $set: { [`settings.${key}`]: enabled } },
 				});
-				assertStringIncludes(
-					edits.at(-1)?.html ?? "",
-					`style="${enabled ? "success" : "danger"}" data="settings:toggle:${id}">${enabled ? "Enabled" : "Disabled"}`,
-				);
+				expect(edits.at(-1)?.html ?? "").toContain(`style="${enabled ? "success" : "danger"}" data="settings:toggle:${id}">${enabled ? "Enabled" : "Disabled"}`);
 			}
-			assertEquals(answers.length, 2);
-			assertEquals(replies, []);
+			expect(answers.length).toEqual(2);
+			expect(replies).toEqual([]);
 		}
 	}
 });
 
-Deno.test("slideshow clicks toggle off/default on and select any valid delay", async () => {
+test("slideshow clicks toggle off/default on and select any valid delay", async () => {
 	const toggle = callbackContext("settings:toggle:sld");
 	for (const expected of [0, 1]) {
 		await settingsController.middleware()(toggle.ctx, () => Promise.resolve());
-		assertEquals(responseSlideshowDelay(toggle.ctx), expected);
-		assertEquals(
-			(toggle.edits.at(-1)?.html ?? "").includes("settings:delay:"),
-			expected > 0,
-		);
-		assertEquals(toggle.writes.at(-1)?.update, {
+		expect(responseSlideshowDelay(toggle.ctx)).toEqual(expected);
+		expect((toggle.edits.at(-1)?.html ?? "").includes("settings:delay:")).toEqual(expected > 0);
+		expect(toggle.writes.at(-1)?.update).toEqual({
 			$set: { "settings.slideshowDelay": expected },
 		});
 	}
@@ -252,16 +230,13 @@ Deno.test("slideshow clicks toggle off/default on and select any valid delay", a
 			"group",
 		);
 		await settingsController.middleware()(ctx, () => Promise.resolve());
-		assertEquals(responseSlideshowDelay(ctx), seconds);
-		assertStringIncludes(
-			edits[0].html ?? "",
-			`style="${seconds ? "success" : "danger"}" data="settings:toggle:sld">${seconds ? "Enabled" : "Disabled"}`,
-		);
-		assertEquals(answers.length, 1);
+		expect(responseSlideshowDelay(ctx)).toEqual(seconds);
+		expect(edits[0].html ?? "").toContain(`style="${seconds ? "success" : "danger"}" data="settings:toggle:sld">${seconds ? "Enabled" : "Disabled"}`);
+		expect(answers.length).toEqual(1);
 	}
 });
 
-Deno.test("Show errors is visible only to ADMIN_ID without an admin-only suffix", async () => {
+test("Show errors is visible only to ADMIN_ID without an admin-only suffix", async () => {
 	const originalAdmin = APP_ENV.ADMIN_ID;
 	try {
 		for (const scope of ["private", "group"] as const) {
@@ -270,10 +245,10 @@ Deno.test("Show errors is visible only to ADMIN_ID without an admin-only suffix"
 				const { ctx, replies } = settingsContext("/settings", scope);
 				await settingsController.middleware()(ctx, () => Promise.resolve());
 				const html = replies[0].options;
-				assertEquals(html.includes("option.errors"), admin === "42");
-				assertEquals(html.includes("settings:toggle:err"), admin === "42");
-				assertEquals(html.includes("adminOnly"), false);
-				assertEquals(html.includes(" · "), false);
+				expect(html.includes("option.errors")).toEqual(admin === "42");
+				expect(html.includes("settings:toggle:err")).toEqual(admin === "42");
+				expect(html.includes("adminOnly")).toEqual(false);
+				expect(html.includes(" · ")).toEqual(false);
 			}
 		}
 	} finally {
@@ -281,21 +256,21 @@ Deno.test("Show errors is visible only to ADMIN_ID without an admin-only suffix"
 	}
 });
 
-Deno.test("admin-only settings check the clicking user", async () => {
+test("admin-only settings check the clicking user", async () => {
 	const originalAdmin = APP_ENV.ADMIN_ID;
 	try {
 		APP_ENV.ADMIN_ID = "7";
 		const denied = callbackContext("settings:toggle:err", "group");
 		await settingsController.middleware()(denied.ctx, () => Promise.resolve());
-		assertEquals(denied.writes, []);
-		assertEquals(denied.edits, []);
-		assertEquals(denied.answers, [
+		expect(denied.writes).toEqual([]);
+		expect(denied.edits).toEqual([]);
+		expect(denied.answers).toEqual([
 			{ text: "optionAdminOnly", show_alert: true },
 		]);
 		APP_ENV.ADMIN_ID = "42";
 		const allowed = callbackContext("settings:toggle:err", "group");
 		await settingsController.middleware()(allowed.ctx, () => Promise.resolve());
-		assertEquals(allowed.writes[0].update, {
+		expect(allowed.writes[0].update).toEqual({
 			$set: { "settings.errors": true },
 		});
 	} finally {
@@ -303,7 +278,7 @@ Deno.test("admin-only settings check the clicking user", async () => {
 	}
 });
 
-Deno.test("malformed callback values are acknowledged without changing settings", async () => {
+test("malformed callback values are acknowledged without changing settings", async () => {
 	for (const data of [
 		"settings:toggle:missing",
 		"settings:delay:11",
@@ -314,22 +289,22 @@ Deno.test("malformed callback values are acknowledged without changing settings"
 	]) {
 		const { ctx, writes, edits, answers } = callbackContext(data);
 		await settingsController.middleware()(ctx, () => Promise.resolve());
-		assertEquals(writes, []);
-		assertEquals(edits, []);
-		assertEquals(answers, [
+		expect(writes).toEqual([]);
+		expect(edits).toEqual([]);
+		expect(answers).toEqual([
 			{ text: "settingsInvalidButton", show_alert: true },
 		]);
 	}
 });
 
-Deno.test("callback failures distinguish unsaved settings from failed message refreshes", async () => {
+test("callback failures distinguish unsaved settings from failed message refreshes", async () => {
 	const failedSave = callbackContext("settings:toggle:sld", "private", true);
 	await settingsController.middleware()(failedSave.ctx, () =>
 		Promise.resolve(),
 	);
-	assertEquals(responseSlideshowDelay(failedSave.ctx), 5);
-	assertEquals(failedSave.edits, []);
-	assertEquals(failedSave.answers, [
+	expect(responseSlideshowDelay(failedSave.ctx)).toEqual(5);
+	expect(failedSave.edits).toEqual([]);
+	expect(failedSave.answers).toEqual([
 		{ text: "settingsUpdateFailed", show_alert: true },
 	]);
 	const failedEdit = callbackContext("settings:toggle:sld");
@@ -338,22 +313,22 @@ Deno.test("callback failures distinguish unsaved settings from failed message re
 	await settingsController.middleware()(failedEdit.ctx, () =>
 		Promise.resolve(),
 	);
-	assertEquals(responseSlideshowDelay(failedEdit.ctx), 0);
-	assertEquals(failedEdit.answers, [
+	expect(responseSlideshowDelay(failedEdit.ctx)).toEqual(0);
+	expect(failedEdit.answers).toEqual([
 		{ text: "settingsRefreshFailed", show_alert: true },
 	]);
 });
 
-Deno.test("selecting the current delay acknowledges Telegram's unchanged-message response", async () => {
+test("selecting the current delay acknowledges Telegram's unchanged-message response", async () => {
 	const { ctx, writes, answers } = callbackContext("settings:delay:5");
 	ctx.editMessageText = () =>
 		Promise.reject(new Error("Bad Request: message is not modified"));
 	await settingsController.middleware()(ctx, () => Promise.resolve());
-	assertEquals(writes, []);
-	assertEquals(answers, [undefined]);
+	expect(writes).toEqual([]);
+	expect(answers).toEqual([undefined]);
 });
 
-Deno.test("slideshow commands persist on/off and every allowed delay in groups and private chats", async () => {
+test("slideshow commands persist on/off and every allowed delay in groups and private chats", async () => {
 	for (const scope of ["private", "group"] as const) {
 		for (const [command, expected] of [
 			["on", 1],
@@ -370,31 +345,25 @@ Deno.test("slideshow commands persist on/off and every allowed delay in groups a
 			await settingsController.middleware()(ctx, () => {
 				throw new Error("command not handled");
 			});
-			assertEquals(writes, [
+			expect(writes).toEqual([
 				{
 					collection: scope === "private" ? "user" : "chat",
 					filter: scope === "private" ? { userId: 42 } : { chatId: -42 },
 					update: { $set: { "settings.slideshowDelay": expected } },
 				},
 			]);
-			assertEquals(responseSlideshowDelay(ctx), expected);
-			assertStringIncludes(
-				replies[0].options,
-				`style="${expected ? "success" : "danger"}" data="settings:toggle:sld">${expected ? "Enabled" : "Disabled"}`,
-			);
+			expect(responseSlideshowDelay(ctx)).toEqual(expected);
+			expect(replies[0].options).toContain(`style="${expected ? "success" : "danger"}" data="settings:toggle:sld">${expected ? "Enabled" : "Disabled"}`);
 			if (expected) {
-				assertStringIncludes(
-					replies[0].options,
-					`style="primary" data="settings:delay:${expected}">${expected}s</tg-button>`,
-				);
+				expect(replies[0].options).toContain(`style="primary" data="settings:delay:${expected}">${expected}s</tg-button>`);
 			} else {
-				assertEquals(replies[0].options.includes("settings:delay:"), false);
+				expect(replies[0].options.includes("settings:delay:")).toEqual(false);
 			}
 		}
 	}
 });
 
-Deno.test("invalid slideshow commands do not modify settings", async () => {
+test("invalid slideshow commands do not modify settings", async () => {
 	for (const value of ["11", "-1", "1.5", "01", "yes"]) {
 		const { ctx, writes, replies } = settingsContext(`/set_sld_${value}`);
 		let passed = false;
@@ -402,32 +371,29 @@ Deno.test("invalid slideshow commands do not modify settings", async () => {
 			passed = true;
 			return Promise.resolve();
 		});
-		assertEquals(passed, true);
-		assertEquals(writes, []);
-		assertEquals(replies, []);
+		expect(passed).toEqual(true);
+		expect(writes).toEqual([]);
+		expect(replies).toEqual([]);
 	}
 });
 
-Deno.test("failed setting writes do not change the active setting or report success", async () => {
+test("failed setting writes do not change the active setting or report success", async () => {
 	const { ctx, replies } = settingsContext("/set_sld_off", "group", true);
-	await assertRejects(
-		async () =>
-			await settingsController.middleware()(ctx, () => Promise.resolve()),
-		Error,
-		"database unavailable",
-	);
-	assertEquals(responseSlideshowDelay(ctx), 5);
-	assertEquals(replies, []);
+	await expect(
+		settingsController.middleware()(ctx, () => Promise.resolve()),
+	).rejects.toThrow("database unavailable");
+	expect(responseSlideshowDelay(ctx)).toEqual(5);
+	expect(replies).toEqual([]);
 });
 
-Deno.test("existing boolean settings still work", async () => {
+test("existing boolean settings still work", async () => {
 	const { ctx, writes } = settingsContext("/set_clp_off");
 	await settingsController.middleware()(ctx, () => Promise.resolve());
-	assertEquals(writes[0].update, { $set: { "settings.cleanup": false } });
-	assertEquals(ctx.objects.user?.settings.cleanup, false);
+	expect(writes[0].update).toEqual({ $set: { "settings.cleanup": false } });
+	expect(ctx.objects.user?.settings.cleanup).toEqual(false);
 });
 
-Deno.test("old stored settings inherit the slideshow default without losing preferences", async () => {
+test("old stored settings inherit the slideshow default without losing preferences", async () => {
 	const oldSettings = { cleanup: false, errors: true };
 	const db = {
 		chat: {
@@ -443,14 +409,14 @@ Deno.test("old stored settings inherit the slideshow default without losing pref
 	} as unknown as Database;
 	const chat = await getOrCreateChat({ db, chatId: -42, title: "Old" });
 	const user = await getUserSettings({ db, userId: 42 });
-	assertEquals(chat.settings, { ...DEFAULT_SETTINGS, ...oldSettings });
-	assertEquals(user?.settings, { ...DEFAULT_SETTINGS, ...oldSettings });
-	assertEquals(slideshowDelay({}), 1);
+	expect(chat.settings).toEqual({ ...DEFAULT_SETTINGS, ...oldSettings });
+	expect(user?.settings).toEqual({ ...DEFAULT_SETTINGS, ...oldSettings });
+	expect(slideshowDelay({})).toEqual(1);
 	for (const value of [-1, 11, 1.5, Number.NaN])
-		assertEquals(slideshowDelay({ slideshowDelay: value }), 1);
+		expect(slideshowDelay({ slideshowDelay: value })).toEqual(1);
 });
 
-Deno.test("guest slideshow settings prefer the receiver, then the sender, then the default", () => {
+test("guest slideshow settings prefer the receiver, then the sender, then the default", () => {
 	const ctx = {
 		guestMessage: {},
 		chat: { type: "private" },
@@ -461,27 +427,27 @@ Deno.test("guest slideshow settings prefer the receiver, then the sender, then t
 			guestSenderUser: { settings: { ...DEFAULT_SETTINGS, slideshowDelay: 8 } },
 		},
 	} as unknown as CustomContext;
-	assertEquals(responseSlideshowDelay(ctx), 0);
+	expect(responseSlideshowDelay(ctx)).toEqual(0);
 	ctx.objects.guestReceiverUser = null;
-	assertEquals(responseSlideshowDelay(ctx), 8);
+	expect(responseSlideshowDelay(ctx)).toEqual(8);
 	ctx.objects.guestSenderUser = null;
-	assertEquals(responseSlideshowDelay(ctx), 1);
+	expect(responseSlideshowDelay(ctx)).toEqual(1);
 });
 
-Deno.test("settings and language replies target the ephemeral sender in groups", async () => {
+test("settings and language replies target the ephemeral sender in groups", async () => {
 	for (const command of ["/settings", "/lang"]) {
 		const { ctx, extras } = settingsContext(command, "group");
 		if (!ctx.message) throw new Error("Missing test message");
 		Object.assign(ctx.message, { message_id: 0, ephemeral_message_id: 17 });
 		await settingsController.middleware()(ctx, () => Promise.resolve());
-		assertEquals(extras[0], {
+		expect(extras[0]).toEqual({
 			reply_parameters: { ephemeral_message_id: 17 },
 			ephemeral_message_parameters: { receiver_user_id: 42 },
 		});
 	}
 });
 
-Deno.test("settings callbacks edit ephemeral messages with the ephemeral API", async () => {
+test("settings callbacks edit ephemeral messages with the ephemeral API", async () => {
 	const { ctx, edits, answers } = callbackContext("settings:delay:3", "group");
 	if (!ctx.callbackQuery?.message) throw new Error("Missing callback message");
 	Object.assign(ctx.callbackQuery.message, {
@@ -491,43 +457,43 @@ Deno.test("settings callbacks edit ephemeral messages with the ephemeral API", a
 	let ephemeralEdit = false;
 	ctx.editEphemeralMessageText = (async (message: InputRichMessage) => {
 		ephemeralEdit = true;
-		assertStringIncludes(message.html ?? "", 'data="settings:delay:3"');
+		expect(message.html ?? "").toContain('data="settings:delay:3"');
 		return true;
 	}) as CustomContext["editEphemeralMessageText"];
 	await settingsController.middleware()(ctx, () => Promise.resolve());
-	assertEquals(ephemeralEdit, true);
-	assertEquals(edits, []);
-	assertEquals(answers, [undefined]);
+	expect(ephemeralEdit).toEqual(true);
+	expect(edits).toEqual([]);
+	expect(answers).toEqual([undefined]);
 });
 
-Deno.test("language commands replace the entire list, normalize and deduplicate in both scopes", async () => {
+test("language commands replace the entire list, normalize and deduplicate in both scopes", async () => {
 	for (const scope of ["group", "private"] as const) {
 		const { ctx, writes, replies } = settingsContext(
 			"/lang@slider_test_bot RU, en,ru",
 			scope,
 		);
 		await settingsController.middleware()(ctx, () => Promise.resolve());
-		assertEquals(writes[0].update, {
+		expect(writes[0].update).toEqual({
 			$set: { "settings.languages": ["ru", "en"] },
 		});
-		assertEquals((ctx.objects.chat ?? ctx.objects.user)?.settings.languages, [
+		expect((ctx.objects.chat ?? ctx.objects.user)?.settings.languages).toEqual([
 			"ru",
 			"en",
 		]);
-		assertEquals(replies[0], { key: "languagesNotice", options: "ru, en" });
+		expect(replies[0]).toEqual({ key: "languagesNotice", options: "ru, en" });
 		const { ctx: next, writes: nextWrites } = settingsContext(
 			"/lang de",
 			scope,
 		);
 		next.objects = ctx.objects;
 		await settingsController.middleware()(next, () => Promise.resolve());
-		assertEquals(nextWrites[0].update, {
+		expect(nextWrites[0].update).toEqual({
 			$set: { "settings.languages": ["de"] },
 		});
 	}
 });
 
-Deno.test("language help and invalid lists never change settings", async () => {
+test("language help and invalid lists never change settings", async () => {
 	for (const command of [
 		"/lang",
 		"/lang en,",
@@ -537,33 +503,27 @@ Deno.test("language help and invalid lists never change settings", async () => {
 	]) {
 		const { ctx, writes, replies } = settingsContext(command);
 		await settingsController.middleware()(ctx, () => Promise.resolve());
-		assertEquals(writes, []);
-		assertEquals(
-			replies[0].key,
-			command === "/lang" ? "languagesNotice" : "languagesInvalid",
-		);
-		assertEquals(ctx.objects.user?.settings.languages, ["en"]);
+		expect(writes).toEqual([]);
+		expect(replies[0].key).toEqual(command === "/lang" ? "languagesNotice" : "languagesInvalid");
+		expect(ctx.objects.user?.settings.languages).toEqual(["en"]);
 	}
 });
 
-Deno.test("failed language writes preserve the list and report failure", async () => {
+test("failed language writes preserve the list and report failure", async () => {
 	const { ctx, writes, replies } = settingsContext("/lang ru", "group", true);
 	await settingsController.middleware()(ctx, () => Promise.resolve());
-	assertEquals(writes, []);
-	assertEquals(ctx.objects.chat?.settings.languages, ["en"]);
-	assertEquals(replies[0].key, "settingsUpdateFailed");
+	expect(writes).toEqual([]);
+	expect(ctx.objects.chat?.settings.languages).toEqual(["en"]);
+	expect(replies[0].key).toEqual("settingsUpdateFailed");
 });
 
-Deno.test("language line follows the slideshow times and remains when slideshows are off", async () => {
+test("language line follows the slideshow times and remains when slideshows are off", async () => {
 	for (const delay of [0, 3]) {
 		const { ctx, replies } = settingsContext("/settings");
 		if (!ctx.objects.user) throw new Error("Missing test user");
 		ctx.objects.user.settings.slideshowDelay = delay;
 		ctx.objects.user.settings.languages = ["en", "ru"];
 		await settingsController.middleware()(ctx, () => Promise.resolve());
-		assertEquals(
-			replies[0].options.endsWith("<p>Languages: en, ru /lang</p>"),
-			true,
-		);
+		expect(replies[0].options.endsWith("<p>Languages: en, ru /lang</p>")).toEqual(true);
 	}
 });

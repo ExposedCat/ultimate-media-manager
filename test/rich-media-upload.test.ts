@@ -1,15 +1,11 @@
-import {
-	assert,
-	assertEquals,
-	assertInstanceOf,
-	assertStrictEquals,
-} from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { InputFile } from "grammy";
 
 import { prepareDownloadedRichMedia } from "../src/services/rich-media-upload.ts";
 import { buildRichMessage } from "../src/services/rich-message.ts";
 
-Deno.test("rich video forwards Postfetch thumbnail and parameters without replacing its file", async () => {
+test("rich video forwards Postfetch thumbnail and parameters without replacing its file", async () => {
 	const bytes = new Uint8Array([1, 2, 3]);
 	const thumbnail = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 	const file = new InputFile(bytes, "source.mp4");
@@ -22,11 +18,11 @@ Deno.test("rich video forwards Postfetch thumbnail and parameters without replac
 		thumbnail,
 		width: 1280,
 	});
-	assertStrictEquals(items[0].media, file);
-	assertInstanceOf(items[0].thumbnail, InputFile);
-	assertEquals(items[0].duration, 42);
-	assertEquals(items[0].height, 720);
-	assertEquals(items[0].width, 1280);
+	expect(items[0].media).toBe(file);
+	expect(items[0].thumbnail).toBeInstanceOf(InputFile);
+	expect(items[0].duration).toEqual(42);
+	expect(items[0].height).toEqual(720);
+	expect(items[0].width).toEqual(1280);
 
 	const message = buildRichMessage({
 		baseHtml: "",
@@ -36,15 +32,12 @@ Deno.test("rich video forwards Postfetch thumbnail and parameters without replac
 	});
 	const video = message.media?.[0].media;
 	assert(video?.type === "video");
-	assertStrictEquals(video.media, file);
-	assertStrictEquals(video.thumbnail, items[0].thumbnail);
-	assertEquals(
-		{ duration: video.duration, height: video.height, width: video.width },
-		{ duration: 42, height: 720, width: 1280 },
-	);
+	expect(video.media).toBe(file);
+	expect(video.thumbnail).toBe(items[0].thumbnail);
+	expect({ duration: video.duration, height: video.height, width: video.width }).toEqual({ duration: 42, height: 720, width: 1280 });
 });
 
-Deno.test("mixed rich albums forward metadata only for videos and preserve order", async () => {
+test("mixed rich albums forward metadata only for videos and preserve order", async () => {
 	const photo = new InputFile(new Uint8Array([1]), "photo.jpg");
 	const video = new InputFile(new Uint8Array([2]), "video.mp4");
 	const items = await prepareDownloadedRichMedia({
@@ -76,23 +69,20 @@ Deno.test("mixed rich albums forward metadata only for videos and preserve order
 			},
 		],
 	});
-	assertEquals(items[0], { kind: "image", media: photo });
-	assertStrictEquals(items[1].media, video);
-	assertInstanceOf(items[1].thumbnail, InputFile);
-	assertEquals(
-		{
+	expect(items[0]).toEqual({ kind: "image", media: photo });
+	expect(items[1].media).toBe(video);
+	expect(items[1].thumbnail).toBeInstanceOf(InputFile);
+	expect({
 			duration: items[1].duration,
 			height: items[1].height,
 			width: items[1].width,
-		},
-		{ duration: 3, height: 360, width: 640 },
-	);
+		}).toEqual({ duration: 3, height: 360, width: 640 });
 });
 
-Deno.test("non-Postfetch videos and non-video media remain usable without upload metadata", async () => {
+test("non-Postfetch videos and non-video media remain usable without upload metadata", async () => {
 	const file = new InputFile(new Uint8Array([1]), "file");
 	for (const kind of ["image", "audio", "video"] as const) {
-		assertEquals(await prepareDownloadedRichMedia({ kind, file }), [
+		expect(await prepareDownloadedRichMedia({ kind, file })).toEqual([
 			{ kind, media: file },
 		]);
 	}

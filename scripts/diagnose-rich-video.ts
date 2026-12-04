@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Api, InputFile } from "grammy";
 import type { Video } from "grammy/types";
 import { prepareDownloadedRichMedia } from "../src/services/rich-media-upload.ts";
@@ -15,23 +18,29 @@ const cases = [
 ] as const;
 type Case = (typeof cases)[number];
 
+const args = Bun.argv.slice(2);
+
 function option(name: string) {
-	return Deno.args
+	return args
 		.find((arg) => arg.startsWith(`--${name}=`))
 		?.slice(name.length + 3);
 }
 
-async function run(command: string, args: string[]) {
-	const result = await new Deno.Command(command, {
-		args,
-		stdin: "null",
-		stdout: "piped",
-		stderr: "piped",
-	}).output();
-	if (!result.success) {
-		throw new Error(`${command}: ${new TextDecoder().decode(result.stderr)}`);
+async function run(command: string, commandArgs: string[]) {
+	const proc = Bun.spawn([command, ...commandArgs], {
+		stdin: "ignore",
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	const [stdout, stderr, exitCode] = await Promise.all([
+		new Response(proc.stdout).bytes(),
+		new Response(proc.stderr).text(),
+		proc.exited,
+	]);
+	if (exitCode !== 0) {
+		throw new Error(`${command}: ${stderr}`);
 	}
-	return result.stdout;
+	return stdout;
 }
 
 async function sha256(bytes: Uint8Array) {
@@ -72,9 +81,9 @@ function findVideo(value: unknown): Video | undefined {
 }
 
 async function main() {
-	if (Deno.args.includes("--help")) {
-		console.log(`Offline: deno run -A scripts/diagnose-rich-video.ts --input=/path/video.mp4
-Live:    deno run -A --env-file=.env scripts/diagnose-rich-video.ts --input=/path/video.mp4 --send --chat=ID --bot=USERNAME
+	if (args.includes("--help")) {
+		console.log(`Offline: bun run scripts/diagnose-rich-video.ts --input=/path/video.mp4
+Live:    bun run scripts/diagnose-rich-video.ts --input=/path/video.mp4 --send --chat=ID --bot=USERNAME
 Optional: --cases=${cases.join(",")}
 Offline defaults to all cases; live defaults to rich-minimal only.
 Live results include Telegram's returned metadata and a downloaded-file hash.
@@ -83,7 +92,7 @@ Run rich cases before the regular case; watch them before opening regular contro
 	}
 	const input = option("input");
 	if (!input) throw new Error("Provide --input=/absolute/path/video.mp4");
-	const send = Deno.args.includes("--send");
+	const send = args.includes("--send");
 	const selected = (option("cases")?.split(",") ??
 		(send ? ["rich-minimal"] : [...cases])) as Case[];
 	if (selected.length === 0 || selected.some((id) => !cases.includes(id))) {
@@ -91,14 +100,14 @@ Run rich cases before the regular case; watch them before opening regular contro
 	}
 	const chat = option("chat");
 	const expectedBot = option("bot")?.replace(/^@/, "");
-	if (send && (!chat || !expectedBot || !Deno.env.get("TOKEN"))) {
+	if (send && (!chat || !expectedBot || !Bun.env.TOKEN)) {
 		throw new Error("Live mode needs TOKEN, --chat=ID and --bot=USERNAME");
 	}
-	const bytes = await Deno.readFile(input);
+	const bytes = new Uint8Array(await Bun.file(input).arrayBuffer());
 	const fileHash = await sha256(bytes);
 	const filename = input.split("/").at(-1) ?? "video.mp4";
-	const ffmpeg = Deno.env.get("FFMPEG_PATH") ?? "ffmpeg";
-	const ffprobe = Deno.env.get("FFPROBE_PATH") ?? "ffprobe";
+	const ffmpeg = Bun.env.FFMPEG_PATH ?? "ffmpeg";
+	const ffprobe = Bun.env.FFPROBE_PATH ?? "ffprobe";
 	const probe = JSON.parse(
 		new TextDecoder().decode(
 			await run(ffprobe, [
@@ -176,9 +185,9 @@ Run rich cases before the regular case; watch them before opening regular contro
 			"-",
 		]),
 	);
-	const output = await Deno.makeTempDir({ prefix: "umm-rich-diagnostic-" });
-	await Deno.writeFile(`${output}/thumbnail.jpg`, thumbnail, {
-		createNew: true,
+	const output = await mkdtemp(join(tmpdir(), "umm-rich-diagnostic-"));
+	await writeFile(`${output}/thumbnail.jpg`, thumbnail, {
+		flag: "wx",
 		mode: 0o600,
 	});
 	const report: Record<string, unknown> = {
@@ -195,11 +204,9 @@ Run rich cases before the regular case; watch them before opening regular contro
 	};
 	const records = report.cases as Record<string, unknown>[];
 	const save = () =>
-		Deno.writeTextFile(
-			`${output}/report.json`,
-			JSON.stringify(report, null, 2),
-			{ mode: 0o600 },
-		);
+		writeFile(`${output}/report.json`, JSON.stringify(report, null, 2), {
+			mode: 0o600,
+		});
 	console.log(`Evidence directory: ${output}`);
 	console.log(
 		JSON.stringify({
@@ -212,7 +219,7 @@ Run rich cases before the regular case; watch them before opening regular contro
 	);
 	let api: Api | undefined;
 	if (send) {
-		api = new Api(Deno.env.get("TOKEN") as string);
+		api = new Api(Bun.env.TOKEN as string);
 		const me = await api.getMe();
 		if (me.username.toLowerCase() !== expectedBot?.toLowerCase()) {
 			throw new Error(
@@ -271,8 +278,8 @@ Run rich cases before the regular case; watch them before opening regular contro
 		const client =
 			api ??
 			new Api("offline:diagnostic", {
-				fetch: async (_url: RequestInfo | URL, init?: RequestInit) => {
-					// Copy Node stream chunks before using Deno's web body reader;
+				fetch: async (_url: string | URL | Request, init?: RequestInit) => {
+					// Copy Node stream chunks before using the web body reader;
 					// that reader transfers buffers, while grammY reuses separators.
 					const parts: Uint8Array[] = [];
 					for await (const part of init?.body as unknown as AsyncIterable<Uint8Array>) {
@@ -287,7 +294,7 @@ Run rich cases before the regular case; watch them before opening regular contro
 						offset += part.length;
 					}
 					const form = await new Response(body, {
-						headers: init?.headers,
+						headers: new Headers(init?.headers),
 					}).formData();
 					const fields: Record<string, unknown> = {};
 					let verifiedVideo = false;
@@ -358,7 +365,7 @@ Run rich cases before the regular case; watch them before opening regular contro
 			if (!returnedVideo) throw new Error("Telegram returned no video");
 			const info = await api.getFile(returnedVideo.file_id);
 			if (!info.file_path) throw new Error("Telegram returned no file path");
-			const token = Deno.env.get("TOKEN");
+			const token = Bun.env.TOKEN;
 			const downloaded = await fetch(
 				`https://api.telegram.org/file/bot${token}/${info.file_path}`,
 				{ signal: AbortSignal.timeout(60_000) },
@@ -374,8 +381,8 @@ Run rich cases before the regular case; watch them before opening regular contro
 				sha256: returnedHash,
 				identical: returnedHash === fileHash,
 			};
-			await Deno.writeFile(`${output}/${id}.mp4`, returnedBytes, {
-				createNew: true,
+			await writeFile(`${output}/${id}.mp4`, returnedBytes, {
+				flag: "wx",
 				mode: 0o600,
 			});
 			console.log(
@@ -387,7 +394,7 @@ Run rich cases before the regular case; watch them before opening regular contro
 				}),
 			);
 		} catch (error) {
-			const token = Deno.env.get("TOKEN") ?? "";
+			const token = Bun.env.TOKEN ?? "";
 			const nested =
 				error && typeof error === "object" && "error" in error
 					? error.error

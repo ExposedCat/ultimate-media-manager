@@ -1,4 +1,4 @@
-import { assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 import type { PostfetchResult } from "@postfetch/core";
 import {
 	downloadWithPostfetch,
@@ -36,10 +36,10 @@ const result: PostfetchResult = {
 	comments: [],
 };
 
-Deno.test("UMM resolves Reddit website previews, downloads them and retains their layout metadata", async () => {
+test("UMM resolves Reddit website previews, downloads them and retains their layout metadata", async () => {
 	const original = globalThis.fetch;
 	const requests: string[] = [];
-	globalThis.fetch = (input, init) => {
+	globalThis.fetch = ((input, init) => {
 		const url = String(input);
 		if (url === "https://www.reddit.com/api/v1/access_token")
 			return Promise.resolve(Response.json({ access_token: "test-token" }));
@@ -76,19 +76,19 @@ Deno.test("UMM resolves Reddit website previews, downloads them and retains thei
 				{ headers: { "content-length": "4", "content-type": "image/jpeg" } },
 			),
 		);
-	};
+	}) as typeof fetch;
 	try {
 		const downloaded = await downloadWithPostfetch(
 			`https://www.reddit.com/r/LocalLLaMA/comments/${id}/mac_studio_m5_ultra_512gb_starts_at_2229900_usd/`,
 		);
 		if (downloaded?.type !== "single")
 			throw new Error("Expected downloaded Reddit preview");
-		assertEquals(requests, [preview]);
-		assertEquals(downloaded.file.filename, `reddit_${id}_preview.jpg`);
-		assertEquals(downloaded.file.data, Uint8Array.of(255, 216, 255, 217));
+		expect(requests).toEqual([preview]);
+		expect(downloaded.file.filename).toEqual(`reddit_${id}_preview.jpg`);
+		expect(downloaded.file.data).toEqual(Uint8Array.of(255, 216, 255, 217));
 		const metadata = downloaded.metadata;
-		assertEquals(metadata?.mediaCount, 1);
-		assertEquals(metadata?.linkPreviewCount, 1);
+		expect(metadata?.mediaCount).toEqual(1);
+		expect(metadata?.linkPreviewCount).toEqual(1);
 		const rich = buildRichMessage({
 			baseHtml: "Sender",
 			captionEnabled: true,
@@ -96,19 +96,16 @@ Deno.test("UMM resolves Reddit website previews, downloads them and retains thei
 			metadata,
 			media: [{ kind: "image", media: "preview-file-id" }],
 		});
-		assertStringIncludes(rich.html ?? "", `<h5>${result.metadata?.title}</h5>`);
-		assertStringIncludes(
-			rich.html ?? "",
-			'<blockquote expandable>Post body</blockquote>\n<img src="tg://photo?id=media_0"/>',
-		);
-		assertEquals(rich.media?.length, 1);
+		expect(rich.html ?? "").toContain(`<h5>${result.metadata?.title}</h5>`);
+		expect(rich.html ?? "").toContain('<blockquote expandable>Post body</blockquote>\n<img src="tg://photo?id=media_0"/>');
+		expect(rich.media?.length).toEqual(1);
 	} finally {
 		globalThis.fetch = original;
 	}
 });
 
 for (const captionEnabled of [true, false]) {
-	Deno.test(`Reddit previews stay outside galleries and comment media with captions ${captionEnabled}`, () => {
+	test(`Reddit previews stay outside galleries and comment media with captions ${captionEnabled}`, () => {
 		const data = {
 			baseHtml: "Sender with comments",
 			baseHtmlWithoutComments: "Sender",
@@ -127,21 +124,15 @@ for (const captionEnabled of [true, false]) {
 		for (const comments of [0, 1]) {
 			const rich = buildRichMessage(selectRichMessageComments(data, comments));
 			const html = rich.html ?? "";
-			assertStringIncludes(
-				html,
-				'<tg-slideshow><img src="tg://photo?id=media_0"/><img src="tg://photo?id=media_1"/></tg-slideshow>',
-			);
-			assertStringIncludes(html, "</tg-slideshow>\n");
-			assertStringIncludes(html, '<img src="tg://photo?id=media_2"/>');
-			assertEquals(html.includes("Post body"), captionEnabled);
-			assertEquals(html.includes("Comment"), comments > 0);
-			assertEquals(rich.media?.length, 3 + comments);
-			assertEquals((html.match(/<tg-slideshow>/g) ?? []).length, 1);
+			expect(html).toContain('<tg-slideshow><img src="tg://photo?id=media_0"/><img src="tg://photo?id=media_1"/></tg-slideshow>');
+			expect(html).toContain("</tg-slideshow>\n");
+			expect(html).toContain('<img src="tg://photo?id=media_2"/>');
+			expect(html.includes("Post body")).toEqual(captionEnabled);
+			expect(html.includes("Comment")).toEqual(comments > 0);
+			expect(rich.media?.length).toEqual(3 + comments);
+			expect((html.match(/<tg-slideshow>/g) ?? []).length).toEqual(1);
 			if (captionEnabled)
-				assertStringIncludes(
-					html,
-					'</blockquote>\n<img src="tg://photo?id=media_2"/>',
-				);
+				expect(html).toContain('</blockquote>\n<img src="tg://photo?id=media_2"/>');
 		}
 	});
 }

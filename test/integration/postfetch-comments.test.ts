@@ -1,4 +1,4 @@
-import { assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 import type { InputRichMessage } from "grammy/types";
 import {
 	deleteCachedMedia,
@@ -34,7 +34,7 @@ async function withResponses(
 ) {
 	const original = globalThis.fetch;
 	const requests: string[] = [];
-	globalThis.fetch = (input) => {
+	globalThis.fetch = ((input) => {
 		const target = String(input);
 		requests.push(target);
 		if (target.includes("syndication"))
@@ -52,7 +52,7 @@ async function withResponses(
 				}),
 			);
 		throw new Error(`Unexpected URL: ${target}`);
-	};
+	}) as typeof fetch;
 	try {
 		await run(requests);
 	} finally {
@@ -60,7 +60,7 @@ async function withResponses(
 	}
 }
 
-Deno.test("UMM parses the link count, bypasses the root cache, downloads reply media and renders comments", async () => {
+test("UMM parses the link count, bypasses the root cache, downloads reply media and renders comments", async () => {
 	const sent: InputRichMessage[] = [];
 	setCachedMedia(url, { kind: "image", fileId: "old-root-cache" });
 	try {
@@ -84,24 +84,18 @@ Deno.test("UMM parses the link count, bypasses the root cache, downloads reply m
 						return {};
 					},
 				} as unknown as CustomContext;
-				assertEquals(await downloadMatchedUrl(ctx, url), true);
-				assertEquals(sent.length, 1);
+				expect(await downloadMatchedUrl(ctx, url)).toEqual(true);
+				expect(sent.length).toEqual(1);
 				const html = sent[0].html ?? "";
-				assertStringIncludes(html, "Root text");
-				assertStringIncludes(html, "Comments");
-				assertStringIncludes(html, "d".repeat(10000));
-				assertStringIncludes(html, "reply-5");
-				assertEquals(html.includes("reply-6"), false);
-				assertEquals(sent[0].media?.length, 1);
-				assertEquals(
-					requests.some((request) => request.includes("comment-3.jpg")),
-					true,
-				);
-				assertEquals(
-					requests.some((request) => request.includes("unused-3.jpg")),
-					false,
-				);
-				assertEquals(getCachedMedia(url), {
+				expect(html).toContain("Root text");
+				expect(html).toContain("Comments");
+				expect(html).toContain("d".repeat(10000));
+				expect(html).toContain("reply-5");
+				expect(html.includes("reply-6")).toEqual(false);
+				expect(sent[0].media?.length).toEqual(1);
+				expect(requests.some((request) => request.includes("comment-3.jpg"))).toEqual(true);
+				expect(requests.some((request) => request.includes("unused-3.jpg"))).toEqual(false);
+				expect(getCachedMedia(url)).toEqual({
 					kind: "image",
 					fileId: "old-root-cache",
 				});
@@ -112,7 +106,7 @@ Deno.test("UMM parses the link count, bypasses the root cache, downloads reply m
 	}
 });
 
-Deno.test("scheme-less X links download with comments and normalized attribution", async () => {
+test("scheme-less X links download with comments and normalized attribution", async () => {
 	const inputUrl = url.replace("https://", "");
 	for (const matcher of [undefined, matchDownloadCommandInput(inputUrl)]) {
 		await withResponses([reply(1)], async (requests) => {
@@ -133,58 +127,52 @@ Deno.test("scheme-less X links download with comments and normalized attribution
 					return {};
 				},
 			} as unknown as CustomContext;
-			assertEquals(await downloadMatchedUrl(ctx, inputUrl, matcher), true);
-			assertEquals(sent.length, 1);
-			assertStringIncludes(sent[0].html ?? "", "Root text");
-			assertStringIncludes(sent[0].html ?? "", "reply-1");
-			assertStringIncludes(sent[0].html ?? "", url);
-			assertEquals(
-				requests.some((request) => request.includes("/2/conversation/")),
-				true,
-			);
+			expect(await downloadMatchedUrl(ctx, inputUrl, matcher)).toEqual(true);
+			expect(sent.length).toEqual(1);
+			expect(sent[0].html ?? "").toContain("Root text");
+			expect(sent[0].html ?? "").toContain("reply-1");
+			expect(sent[0].html ?? "").toContain(url);
+			expect(requests.some((request) => request.includes("/2/conversation/"))).toEqual(true);
 		});
 	}
 });
 
-Deno.test("UMM drops overflow before downloading attachments", async () => {
+test("UMM drops overflow before downloading attachments", async () => {
 	await withResponses(
 		Array.from({ length: 20 }, (_, i) => reply(i + 1, `reply-${i + 1}`, true)),
 		async (requests) => {
 			const result = await downloadWithPostfetch(url, { comments: 20 });
-			assertEquals(result?.metadata?.comments?.length, 10);
-			assertEquals(
-				requests.filter((request) => request.includes("pbs.twimg.com")).length,
-				10,
-			);
+			expect(result?.metadata?.comments?.length).toEqual(10);
+			expect(requests.filter((request) => request.includes("pbs.twimg.com")).length).toEqual(10);
 		},
 	);
 });
 
 for (const failure of ["lookup", "media"] as const) {
-	Deno.test(`UMM returns no comments and keeps the root on ${failure} failure`, async () => {
+	test(`UMM returns no comments and keeps the root on ${failure} failure`, async () => {
 		await withResponses(
 			[reply(1, "photo", true)],
 			async () => {
 				const result = await downloadWithPostfetch(url, { comments: 5 });
-				assertEquals(result?.type, "text");
-				assertEquals(result?.metadata?.text, "Root text");
-				assertEquals(result?.metadata?.comments, []);
+				expect(result?.type).toEqual("text");
+				expect(result?.metadata?.text).toEqual("Root text");
+				expect(result?.metadata?.comments).toEqual([]);
 			},
 			failure,
 		);
 	});
 }
 
-Deno.test("UMM accepts fewer comments than requested", async () => {
+test("UMM accepts fewer comments than requested", async () => {
 	await withResponses([reply(1)], async () => {
 		const result = await downloadWithPostfetch(url, { comments: 10 });
-		assertEquals(result?.metadata?.comments?.length, 1);
+		expect(result?.metadata?.comments?.length).toEqual(1);
 	});
 });
 
 for (const guest of [false, true]) {
 	for (const media of [false, true]) {
-		Deno.test(`UMM retries ${guest ? "guest" : "chat"} ${media ? "media" : "text"} sending with fewer comments without downloading again`, async () => {
+		test(`UMM retries ${guest ? "guest" : "chat"} ${media ? "media" : "text"} sending with fewer comments without downloading again`, async () => {
 			await withResponses(
 				Array.from({ length: 20 }, (_, i) =>
 					reply(i + 1, `reply-${i + 1}`, media && i === 19),
@@ -196,7 +184,7 @@ for (const guest of [false, true]) {
 					const send = (message: InputRichMessage) => {
 						messages.push(message);
 						if (messages.length === 1) firstRequests = [...requests];
-						else assertEquals(requests, firstRequests);
+						else expect(requests).toEqual(firstRequests);
 						if (messages.length < 5) {
 							throw {
 								error_code: 400,
@@ -236,44 +224,32 @@ for (const guest of [false, true]) {
 							},
 						},
 					} as unknown as CustomContext;
-					assertEquals(await downloadMatchedUrl(ctx, url), true);
-					assertEquals(
-						messages.map(
+					expect(await downloadMatchedUrl(ctx, url)).toEqual(true);
+					expect(messages.map(
 							(message) => (message.html?.match(/<blockquote>/g) ?? []).length,
-						),
-						[20, 19, 18, 10, 0],
-					);
+						)).toEqual([20, 19, 18, 10, 0]);
 					for (const message of messages)
-						assertStringIncludes(message.html ?? "", "Root text");
-					assertEquals(
-						messages.map((message) => message.media?.length ?? 0),
-						media ? [1, 0, 0, 0, 0] : [0, 0, 0, 0, 0],
-					);
-					assertEquals(messages[0].html?.includes("with comments"), true);
-					assertEquals(messages[4].html?.includes("with comments"), false);
-					assertEquals(uploads, guest && media ? 1 : 0);
-					assertEquals(
-						requests.filter((request) => request.includes("/2/conversation/"))
-							.length,
-						1,
-					);
-					assertEquals(
-						requests.filter((request) => request.includes("pbs.twimg.com"))
-							.length,
-						media ? 1 : 0,
-					);
+						expect(message.html ?? "").toContain("Root text");
+					expect(messages.map((message) => message.media?.length ?? 0)).toEqual(media ? [1, 0, 0, 0, 0] : [0, 0, 0, 0, 0]);
+					expect(messages[0].html?.includes("with comments")).toEqual(true);
+					expect(messages[4].html?.includes("with comments")).toEqual(false);
+					expect(uploads).toEqual(guest && media ? 1 : 0);
+					expect(requests.filter((request) => request.includes("/2/conversation/"))
+							.length).toEqual(1);
+					expect(requests.filter((request) => request.includes("pbs.twimg.com"))
+							.length).toEqual(media ? 1 : 0);
 				},
 			);
 		});
 	}
 }
 
-Deno.test("Reddit link count fetches comment media and attributes the text post with comments", async () => {
+test("Reddit link count fetches comment media and attributes the text post with comments", async () => {
 	const original = globalThis.fetch;
 	const redditUrl = "https://www.reddit.com/r/pics/comments/abc/title/";
 	const messages: InputRichMessage[] = [];
 	const requests: string[] = [];
-	globalThis.fetch = (input) => {
+	globalThis.fetch = ((input) => {
 		const url = String(input);
 		requests.push(url);
 		if (url.includes("access_token"))
@@ -321,7 +297,7 @@ Deno.test("Reddit link count fetches comment media and attributes the text post 
 		if (url.includes("preview.redd.it"))
 			return Promise.resolve(new Response(Uint8Array.of(255, 216, 255, 217)));
 		throw new Error(`Unexpected URL: ${url}`);
-	};
+	}) as typeof fetch;
 	try {
 		const ctx = {
 			from: { id: 42, first_name: "Sender" },
@@ -339,18 +315,12 @@ Deno.test("Reddit link count fetches comment media and attributes the text post 
 				return {};
 			},
 		} as unknown as CustomContext;
-		assertEquals(await downloadMatchedUrl(ctx, redditUrl), true);
-		assertEquals(
-			requests.some((u) => u.includes("limit=5&depth=1&sort=top")),
-			true,
-		);
-		assertEquals(messages[0].media?.length, 1);
-		assertStringIncludes(
-			messages[0].html ?? "",
-			"shared this post with comments",
-		);
-		assertStringIncludes(messages[0].html ?? "", "<blockquote>");
-		assertStringIncludes(messages[0].html ?? "", "reddit.com/user/reader");
+		expect(await downloadMatchedUrl(ctx, redditUrl)).toEqual(true);
+		expect(requests.some((u) => u.includes("limit=5&depth=1&sort=top"))).toEqual(true);
+		expect(messages[0].media?.length).toEqual(1);
+		expect(messages[0].html ?? "").toContain("shared this post with comments");
+		expect(messages[0].html ?? "").toContain("<blockquote>");
+		expect(messages[0].html ?? "").toContain("reddit.com/user/reader");
 	} finally {
 		globalThis.fetch = original;
 		deleteCachedMedia(redditUrl);

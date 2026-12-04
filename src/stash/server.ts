@@ -75,26 +75,21 @@ async function downloadExtension(
 	browser: "chromium" | "firefox",
 	install = false,
 ) {
-	try {
-		const file = await Deno.open(
-			new URL(`./public/stash-${browser}.zip`, import.meta.url),
-			{ read: true },
-		);
-		return new Response(file.readable, {
-			headers: {
-				"Content-Type": install ? "application/x-xpinstall" : "application/zip",
-				"Content-Disposition": install
-					? 'inline; filename="stash-firefox.xpi"'
-					: `attachment; filename="stash-${browser}.zip"`,
-				"Cache-Control": "public, max-age=300",
-				"X-Content-Type-Options": "nosniff",
-			},
-		});
-	} catch (error) {
-		if (error instanceof Deno.errors.NotFound)
-			return new Response("Extension build unavailable", { status: 404 });
-		throw error;
-	}
+	const file = Bun.file(
+		new URL(`./public/stash-${browser}.zip`, import.meta.url),
+	);
+	if (!(await file.exists()))
+		return new Response("Extension build unavailable", { status: 404 });
+	return new Response(file, {
+		headers: {
+			"Content-Type": install ? "application/x-xpinstall" : "application/zip",
+			"Content-Disposition": install
+				? 'inline; filename="stash-firefox.xpi"'
+				: `attachment; filename="stash-${browser}.zip"`,
+			"Cache-Control": "public, max-age=300",
+			"X-Content-Type-Options": "nosniff",
+		},
+	});
 }
 
 export async function createStashHandler(
@@ -103,18 +98,14 @@ export async function createStashHandler(
 	bot: Bot,
 	i18n: I18n,
 ) {
-	const value = Deno.env.get("STASH_ORIGIN")?.trim();
+	const value = Bun.env.STASH_ORIGIN?.trim();
 	if (!value) return undefined;
 	const origin = configuredOrigin(value);
 	const id =
-		Deno.env.get("STASH_TELEGRAM_CLIENT_ID")?.trim() || String(bot.botInfo.id);
-	const secret = Deno.env.get("STASH_TELEGRAM_CLIENT_SECRET")?.trim();
+		Bun.env.STASH_TELEGRAM_CLIENT_ID?.trim() || String(bot.botInfo.id);
+	const secret = Bun.env.STASH_TELEGRAM_CLIENT_SECRET?.trim();
 	const auth = new StashAuth(mongo, origin, id, secret);
-	const chats = new StashChats(
-		database,
-		bot,
-		Number(Deno.env.get("CACHE_CHAT_ID")),
-	);
+	const chats = new StashChats(database, bot, Number(Bun.env.CACHE_CHAT_ID));
 	const shares = new StashShares(mongo, chats, bot, i18n);
 	await Promise.all([auth.init(), shares.init()]);
 

@@ -1,0 +1,33 @@
+{
+	"name": "ultimate-media-manager",
+	"version": "0.15.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"start": "bun run src/index.ts",
+		"dev": "bun run --watch src/index.ts",
+		"warp": "docker build -t umm-warp warp && docker run -d --name umm-warp -p 1080:1080 -p 8080:8080 umm-warp",
+		"dev:local": "bash scripts/dev-local.sh",
+		"check": "bun check",
+		"test": "bun test",
+		"test:postfetch": "bash scripts/test-local-postfetch.sh",
+		"verify": "bun check",
+		"migrate:add-chat-settings": "bun run src/migrations/add-chat-settings.ts",
+		"migrate:add-caption-settings": "bun run src/migrations/add-caption-settings.ts"
+	},
+	"dependencies": {
+		"@grammyjs/auto-retry": "2.0.2",
+		"@grammyjs/i18n": "0.5.1",
+		"@grammyjs/opentelemetry": "^0.1.1",
+		"@grammyjs/runner": "2.0.3",
+		"@opentelemetry/api": "^1.9.1",
+		"@postfetch/core": "^0.15.0",
+		"grammy": "1.46.0",
+		"jose": "6.2.19",
+		"marked": "18.1.0",
+		"mongodb": "4.17.2"
+	},
+	"devDependencies": {
+		"@types/bun": "latest"
+	}
+}

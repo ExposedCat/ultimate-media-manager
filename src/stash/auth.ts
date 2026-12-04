@@ -177,7 +177,7 @@ export class StashAuth {
 		});
 		if (!response.ok)
 			throw new Error(`Telegram token endpoint returned ${response.status}`);
-		const { id_token } = await response.json();
+		const { id_token } = (await response.json()) as { id_token?: unknown };
 		if (typeof id_token !== "string")
 			throw new Error("Telegram did not return an ID token");
 		const { payload } = await jwtVerify(id_token, keys, {

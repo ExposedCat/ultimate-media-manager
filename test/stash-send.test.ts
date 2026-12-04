@@ -1,9 +1,5 @@
-import {
-	assert,
-	assertEquals,
-	assertRejects,
-	assertStringIncludes,
-} from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { InputFile } from "grammy";
 import type { InputRichMessage } from "grammy/types";
 import { initLocaleEngine } from "../src/config/locale-engine.ts";
@@ -37,7 +33,7 @@ function context(send: (id: number, message: InputRichMessage) => unknown) {
 	} as unknown as DownloadContext;
 }
 
-Deno.test("Stash sends the exact pasted-link payload and groups a selected quote and reply once", async () => {
+test("Stash sends the exact pasted-link payload and groups a selected quote and reply once", async () => {
 	const quoted = {
 		postId: "302",
 		authorHandle: "fox",
@@ -84,30 +80,28 @@ Deno.test("Stash sends the exact pasted-link payload and groups a selected quote
 	try {
 		assert(await downloadMatchedUrl(ctx, url));
 		await sendSelection(ctx, user, share([{ url }]));
-		assertEquals(messages.length, 2);
-		assertEquals(messages[1], messages[0]);
+		expect(messages.length).toEqual(2);
+		expect(messages[1]).toEqual(messages[0]);
 		await sendSelection(
 			ctx,
 			user,
 			share([{ url }, { url: quote }, { url: reply }]),
 		);
-		assertEquals(messages.length, 3);
+		expect(messages.length).toEqual(3);
 		const grouped = messages[2];
-		assertEquals(grouped.html?.split("Quote body").length, 2);
-		assertEquals(grouped.html?.split("Reply body").length, 2);
-		assertStringIncludes(grouped.html ?? "", "with comments");
-		assertEquals(
-			grouped.media?.map((m) => m.media.media),
-			["quoted-photo", "reply-video"],
-		);
+		expect(grouped.html?.split("Quote body").length).toEqual(2);
+		expect(grouped.html?.split("Reply body").length).toEqual(2);
+		expect(grouped.html ?? "").toContain("with comments");
+		expect(grouped.media?.map((m) => m.media.media)).toEqual(["quoted-photo", "reply-video"]);
 	} finally {
 		for (const link of [url, quote, reply]) deleteCachedMedia(link);
 	}
 });
 
-Deno.test("Stash downloads the MP4 behind a browser poster and sends the playable Telegram file", async () => {
-	const ffmpeg = await new Deno.Command("ffmpeg", {
-		args: [
+test("Stash downloads the MP4 behind a browser poster and sends the playable Telegram file", async () => {
+	const ffmpeg = Bun.spawnSync(
+		[
+			"ffmpeg",
 			"-loglevel",
 			"error",
 			"-f",
@@ -122,15 +116,14 @@ Deno.test("Stash downloads the MP4 behind a browser poster and sends the playabl
 			"mp4",
 			"pipe:1",
 		],
-		stdout: "piped",
-		stderr: "piped",
-	}).output();
+		{ stdout: "pipe", stderr: "pipe" },
+	);
 	assert(ffmpeg.success);
 	const mp4 = "https://video.twimg.com/ext_tw_video/test/vid/clip.mp4";
 	const poster = "https://pbs.twimg.com/ext_tw_video_thumb/test/img/poster.jpg";
 	const original = globalThis.fetch;
 	let downloaded = false;
-	globalThis.fetch = async (input, init) => {
+	globalThis.fetch = (async (input, init) => {
 		const target = String(input);
 		if (target.includes("cdn.syndication.twimg.com"))
 			return Response.json({
@@ -156,7 +149,7 @@ Deno.test("Stash downloads the MP4 behind a browser poster and sends the playabl
 			});
 		}
 		throw new Error(`Unexpected request ${target}`);
-	};
+	}) as typeof fetch;
 	const messages: InputRichMessage[] = [];
 	const ctx = context((id, msg) => {
 		if (id === chatId) {
@@ -164,7 +157,7 @@ Deno.test("Stash downloads the MP4 behind a browser poster and sends the playabl
 			return {};
 		}
 		assert(msg.media?.[0].media.media instanceof InputFile);
-		assertEquals(msg.media[0].media.type, "video");
+		expect(msg.media[0].media.type).toEqual("video");
 		return {
 			rich_message: { blocks: [{ video: { file_id: "playable-mp4" } }] },
 		};
@@ -172,20 +165,20 @@ Deno.test("Stash downloads the MP4 behind a browser poster and sends the playabl
 	try {
 		await sendSelection(ctx, user, share([{ url, media: [poster] }]));
 		assert(downloaded);
-		assertEquals(messages.length, 1);
-		assertStringIncludes(messages[0].html ?? "", "this video");
-		assertEquals(messages[0].media?.[0].media.media, "playable-mp4");
-		assertEquals(messages[0].media?.[0].media.type, "video");
+		expect(messages.length).toEqual(1);
+		expect(messages[0].html ?? "").toContain("this video");
+		expect(messages[0].media?.[0].media.media).toEqual("playable-mp4");
+		expect(messages[0].media?.[0].media.type).toEqual("video");
 	} finally {
 		globalThis.fetch = original;
 		deleteCachedMedia(url);
 	}
 });
 
-Deno.test("Stash reuses matching browser photos and refuses to substitute a photo for a required video", async () => {
+test("Stash reuses matching browser photos and refuses to substitute a photo for a required video", async () => {
 	const photo = "https://pbs.twimg.com/media/photo";
 	const original = globalThis.fetch;
-	globalThis.fetch = async (input, init) => {
+	globalThis.fetch = (async (input, init) => {
 		if (String(input).includes("cdn.syndication.twimg.com"))
 			return Response.json({
 				id_str: "301",
@@ -195,7 +188,7 @@ Deno.test("Stash reuses matching browser photos and refuses to substitute a phot
 		if (init?.method === "HEAD")
 			return new Response(null, { headers: { "content-length": "123" } });
 		throw new Error(`Unexpected binary download ${input}`);
-	};
+	}) as typeof fetch;
 	const messages: InputRichMessage[] = [];
 	const ctx = context((_id, msg) => {
 		messages.push(msg);
@@ -207,16 +200,14 @@ Deno.test("Stash reuses matching browser photos and refuses to substitute a phot
 			user,
 			share([{ url, media: [`${photo}?format=jpg&name=small`] }]),
 		);
-		assertEquals(messages.length, 1);
-		assertEquals(messages[0].media?.[0].media.media, `${photo}.jpg?name=orig`);
-		await assertRejects(() =>
-			sendSelection(
+		expect(messages.length).toEqual(1);
+		expect(messages[0].media?.[0].media.media).toEqual(`${photo}.jpg?name=orig`);
+		await expect(sendSelection(
 				ctx,
 				user,
 				share([{ url, hasVideo: true, media: [`${photo}?format=jpg`] }]),
-			),
-		);
-		assertEquals(messages.length, 1);
+			)).rejects.toThrow();
+		expect(messages.length).toEqual(1);
 	} finally {
 		globalThis.fetch = original;
 		deleteCachedMedia(url);

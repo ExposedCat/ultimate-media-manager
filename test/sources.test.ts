@@ -1,4 +1,4 @@
-import { assertEquals } from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 
 import {
 	matchDownloadCommandInput,
@@ -6,7 +6,7 @@ import {
 	normalizeInputUrl,
 } from "../src/services/sources.ts";
 
-Deno.test("matches Instagram posts with an optional username and query parameters", () => {
+test("matches Instagram posts with an optional username and query parameters", () => {
 	for (const matcher of [matchInput, matchDownloadCommandInput]) {
 		for (const path of [
 			"p/DbvaYYcEwwy/",
@@ -21,21 +21,15 @@ Deno.test("matches Instagram posts with an optional username and query parameter
 				"?img_index=4&igsh=abc",
 			]) {
 				const url = `https://www.instagram.com/${path}${query}`;
-				assertEquals(matcher(url).type, "instagram", url);
-				assertEquals(
-					matcher(url).fallbackUrl,
-					`https://www.ssinstagram.com/${path}${query}`,
-				);
+				expect(matcher(url).type).toEqual("instagram");
+				expect(matcher(url).fallbackUrl).toEqual(`https://www.ssinstagram.com/${path}${query}`);
 			}
 		}
-		assertEquals(
-			matcher("https://www.instagram.com/_.ved.musical._/?igsh=abc").type,
-			null,
-		);
+		expect(matcher("https://www.instagram.com/_.ved.musical._/?igsh=abc").type).toEqual(null);
 	}
 });
 
-Deno.test("matches Instagram share links while rejecting incomplete paths", () => {
+test("matches Instagram share links while rejecting incomplete paths", () => {
 	for (const matcher of [matchInput, matchDownloadCommandInput]) {
 		for (const path of [
 			"share/BAS8G6YOty",
@@ -47,11 +41,8 @@ Deno.test("matches Instagram share links while rejecting incomplete paths", () =
 		]) {
 			for (const query of ["", "?igsh=abc"]) {
 				const url = `https://www.instagram.com/${path}${query}`;
-				assertEquals(matcher(url).type, "instagram", url);
-				assertEquals(
-					matcher(url).fallbackUrl,
-					`https://www.ssinstagram.com/${path}${query}`,
-				);
+				expect(matcher(url).type).toEqual("instagram");
+				expect(matcher(url).fallbackUrl).toEqual(`https://www.ssinstagram.com/${path}${query}`);
 			}
 		}
 		for (const url of [
@@ -62,12 +53,12 @@ Deno.test("matches Instagram share links while rejecting incomplete paths", () =
 			"https://notinstagram.com/share/BAS8G6YOty",
 			"https://example.com/instagram.com/share/BAS8G6YOty",
 		]) {
-			assertEquals(matcher(url).type, null, url);
+			expect(matcher(url).type).toEqual(null);
 		}
 	}
 });
 
-Deno.test("ignores TikTok profiles while accepting posts and short links", () => {
+test("ignores TikTok profiles while accepting posts and short links", () => {
 	for (const matcher of [matchInput, matchDownloadCommandInput]) {
 		for (const url of [
 			"http://www.tiktok.com/@best.location.agency",
@@ -76,7 +67,7 @@ Deno.test("ignores TikTok profiles while accepting posts and short links", () =>
 			"https://m.tiktok.com/@best.location.agency/?lang=en#profile",
 			"https://www.tiktok.com/@best.location.agency#profile",
 		]) {
-			assertEquals(matcher(url).type, null, url);
+			expect(matcher(url).type).toEqual(null);
 		}
 		for (const url of [
 			"https://www.tiktok.com/@best.location.agency/video/123",
@@ -85,64 +76,61 @@ Deno.test("ignores TikTok profiles while accepting posts and short links", () =>
 			"https://vt.tiktok.com/Zexample/",
 			"https://www.tiktok.com/t/Zexample/",
 		]) {
-			assertEquals(matcher(url).type, "tiktok", url);
+			expect(matcher(url).type).toEqual("tiktok");
 		}
 	}
 });
 
-Deno.test("adds HTTPS to scheme-less URLs and their fallback links", () => {
+test("adds HTTPS to scheme-less URLs and their fallback links", () => {
 	const path = "x.com/morganlinton/status/2109709413032546346";
 	for (const matcher of [matchInput, matchDownloadCommandInput]) {
-		assertEquals(matcher(path).type, "twitter");
-		assertEquals(
-			matcher(path).fallbackUrl,
-			"https://fixupx.com/morganlinton/status/2109709413032546346",
-		);
+		expect(matcher(path).type).toEqual("twitter");
+		expect(matcher(path).fallbackUrl).toEqual("https://fixupx.com/morganlinton/status/2109709413032546346");
 	}
-	assertEquals(normalizeInputUrl(` ${path} `), `https://${path}`);
-	assertEquals(normalizeInputUrl(`//${path}`), `https://${path}`);
-	assertEquals(normalizeInputUrl(`http://${path}`), `http://${path}`);
-	assertEquals(normalizeInputUrl(`https://${path}`), `https://${path}`);
+	expect(normalizeInputUrl(` ${path} `)).toEqual(`https://${path}`);
+	expect(normalizeInputUrl(`//${path}`)).toEqual(`https://${path}`);
+	expect(normalizeInputUrl(`http://${path}`)).toEqual(`http://${path}`);
+	expect(normalizeInputUrl(`https://${path}`)).toEqual(`https://${path}`);
 });
 
-Deno.test("matches LinkedIn shortlinks for messages and download commands", () => {
+test("matches LinkedIn shortlinks for messages and download commands", () => {
 	for (const matcher of [matchInput, matchDownloadCommandInput]) {
 		for (const input of [
 			"https://lnkd.in/p/dCMkSApV",
 			"https://lnkd.in/dCMkSApV?trk=share",
 			"lnkd.in/p/dCMkSApV",
 		]) {
-			assertEquals(matcher(input).type, "linkedin", input);
-			assertEquals(matcher(input).fallbackUrl, normalizeInputUrl(input));
+			expect(matcher(input).type).toEqual("linkedin");
+			expect(matcher(input).fallbackUrl).toEqual(normalizeInputUrl(input));
 		}
 		for (const input of [
 			"https://lnkd.in.example.com/p/dCMkSApV",
 			"https://example.com/lnkd.in/p/dCMkSApV",
 		]) {
-			assertEquals(matcher(input).type, null, input);
+			expect(matcher(input).type).toEqual(null);
 		}
 	}
 });
 
-Deno.test("matches Facebook text post URLs", () => {
+test("matches Facebook text post URLs", () => {
 	for (const url of [
 		"https://www.facebook.com/Engineering/posts/1091181673044313/",
 		"https://www.facebook.com/permalink.php?story_fbid=123&id=456",
 		"https://www.facebook.com/story.php?story_fbid=123&id=456",
 	]) {
-		assertEquals(matchInput(url).type, "facebook");
+		expect(matchInput(url).type).toEqual("facebook");
 	}
 });
 
-Deno.test("matches direct Facebook Reel URLs in messages and download commands", () => {
+test("matches direct Facebook Reel URLs in messages and download commands", () => {
 	for (const matcher of [matchInput, matchDownloadCommandInput]) {
 		for (const url of [
 			"https://www.facebook.com/reel/1457734772608355",
 			"https://m.facebook.com/reel/1457734772608355/?mibextid=abc",
 			"facebook.com/reel/1457734772608355#video",
 		]) {
-			assertEquals(matcher(url).type, "facebook", url);
-			assertEquals(matcher(url).fallbackUrl, normalizeInputUrl(url));
+			expect(matcher(url).type).toEqual("facebook");
+			expect(matcher(url).fallbackUrl).toEqual(normalizeInputUrl(url));
 		}
 		for (const url of [
 			"https://www.facebook.com/reel/",
@@ -150,30 +138,21 @@ Deno.test("matches direct Facebook Reel URLs in messages and download commands",
 			"https://notfacebook.com/reel/1457734772608355",
 			"https://example.com/facebook.com/reel/1457734772608355",
 		]) {
-			assertEquals(matcher(url).type, null, url);
+			expect(matcher(url).type).toEqual(null);
 		}
 	}
 });
 
-Deno.test("matches X text post URLs", () => {
-	assertEquals(
-		matchInput("https://x.com/thsottiaux/status/2095651088502591861").type,
-		"twitter",
-	);
+test("matches X text post URLs", () => {
+	expect(matchInput("https://x.com/thsottiaux/status/2095651088502591861").type).toEqual("twitter");
 });
 
-Deno.test("matches legacy Twitter links for comment requests", () => {
-	assertEquals(
-		matchInput("https://twitter.com/example/status/123").type,
-		"twitter",
-	);
-	assertEquals(
-		matchInput("https://mobile.twitter.com/example/statuses/123").type,
-		"twitter",
-	);
+test("matches legacy Twitter links for comment requests", () => {
+	expect(matchInput("https://twitter.com/example/status/123").type).toEqual("twitter");
+	expect(matchInput("https://mobile.twitter.com/example/statuses/123").type).toEqual("twitter");
 });
 
-Deno.test("matches Threads posts, shortlinks, and share links while rejecting profiles", () => {
+test("matches Threads posts, shortlinks, and share links while rejecting profiles", () => {
 	for (const matcher of [matchInput, matchDownloadCommandInput]) {
 		for (const url of [
 			"https://www.threads.com/share/BADl3Yd6fC",
@@ -185,8 +164,8 @@ Deno.test("matches Threads posts, shortlinks, and share links while rejecting pr
 			"https://www.threads.com/t/DgOFm0VjRlw",
 			"threads.com/share/BADl3Yd6fC",
 		]) {
-			assertEquals(matcher(url).type, "threads", url);
-			assertEquals(matcher(url).fallbackUrl, normalizeInputUrl(url));
+			expect(matcher(url).type).toEqual("threads");
+			expect(matcher(url).fallbackUrl).toEqual(normalizeInputUrl(url));
 		}
 		for (const url of [
 			"https://www.threads.com/",
@@ -199,7 +178,7 @@ Deno.test("matches Threads posts, shortlinks, and share links while rejecting pr
 			"https://notthreads.com/share/BADl3Yd6fC",
 			"https://example.com/threads.com/share/BADl3Yd6fC",
 		]) {
-			assertEquals(matcher(url).type, null, url);
+			expect(matcher(url).type).toEqual(null);
 		}
 	}
 });

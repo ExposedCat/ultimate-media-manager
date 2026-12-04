@@ -11,5 +11,5 @@ RUN curl -fsSL "https://github.com/ViRb3/wgcf/releases/download/v${WGCF_VERSION}
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
-EXPOSE 1080
+EXPOSE 1080 8080
 ENTRYPOINT ["/entrypoint.sh"]

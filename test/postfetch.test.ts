@@ -1,4 +1,4 @@
-import { assertEquals } from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 import type { PostfetchResult } from "@postfetch/core";
 
 import {
@@ -6,11 +6,11 @@ import {
 	toCaptionMeta,
 } from "../src/services/postfetch.ts";
 
-Deno.test("requests media within the 50 MB Postfetch budget", () => {
-	assertEquals(POSTFETCH_MAX_BYTES, 50_000_000);
+test("requests media within the 50 MB Postfetch budget", () => {
+	expect(POSTFETCH_MAX_BYTES).toEqual(50_000_000);
 });
 
-Deno.test("preserves nested X metadata and media ownership", () => {
+test("preserves nested X metadata and media ownership", () => {
 	const result: PostfetchResult = {
 		comments: [],
 		archiveFilename: "twitter_100.zip",
@@ -51,7 +51,7 @@ Deno.test("preserves nested X metadata and media ownership", () => {
 		platform: "twitter",
 	};
 
-	assertEquals(toCaptionMeta(result), {
+	expect(toCaptionMeta(result)).toEqual({
 		postId: result.id,
 		replyToId: undefined,
 		title: undefined,
@@ -82,7 +82,7 @@ Deno.test("preserves nested X metadata and media ownership", () => {
 	});
 });
 
-Deno.test("maps parent metadata and dates without assigning reply media to it", () => {
+test("maps parent metadata and dates without assigning reply media to it", () => {
 	const result: PostfetchResult = {
 		comments: [],
 		platform: "twitter",
@@ -108,15 +108,15 @@ Deno.test("maps parent metadata and dates without assigning reply media to it", 
 		},
 	};
 	const meta = toCaptionMeta(result);
-	assertEquals(meta?.createdAt, "2020-07-03T07:20:31.000Z");
-	assertEquals(meta?.parentPost?.text, "Parent");
-	assertEquals(meta?.isComment, true);
-	assertEquals(meta?.parentPost?.authorVerified, true);
-	assertEquals(meta?.parentPost?.createdAt, "2020-07-02T17:07:02.000Z");
-	assertEquals(meta?.parentPost?.mediaCount, 0);
+	expect(meta?.createdAt).toEqual("2020-07-03T07:20:31.000Z");
+	expect(meta?.parentPost?.text).toEqual("Parent");
+	expect(meta?.isComment).toEqual(true);
+	expect(meta?.parentPost?.authorVerified).toEqual(true);
+	expect(meta?.parentPost?.createdAt).toEqual("2020-07-02T17:07:02.000Z");
+	expect(meta?.parentPost?.mediaCount).toEqual(0);
 });
 
-Deno.test("identifies an X reply from its parent ID even without parent text", () => {
+test("identifies an X reply from its parent ID even without parent text", () => {
 	const result: PostfetchResult = {
 		platform: "twitter",
 		id: "123",
@@ -125,10 +125,10 @@ Deno.test("identifies an X reply from its parent ID even without parent text", (
 		comments: [],
 		metadata: { text: "Reply", extra: { replyToId: "122" } },
 	};
-	assertEquals(toCaptionMeta(result)?.isComment, true);
+	expect(toCaptionMeta(result)?.isComment).toEqual(true);
 });
 
-Deno.test("preserves Threads metadata, quoted post ownership, and reply flags", () => {
+test("preserves Threads metadata, quoted post ownership, and reply flags", () => {
 	const result = {
 		platform: "threads",
 		id: "Outer1",
@@ -171,7 +171,7 @@ Deno.test("preserves Threads metadata, quoted post ownership, and reply flags", 
 		},
 	} as unknown as PostfetchResult;
 
-	assertEquals(toCaptionMeta(result), {
+	expect(toCaptionMeta(result)).toEqual({
 		title: undefined,
 		text: "Outer Threads post",
 		authorHandle: "outer",

@@ -11,10 +11,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: denoland/setup-deno@v2
+      - uses: oven-sh/setup-bun@v2
         with:
-          deno-version: v2.x
-      - run: deno task verify
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun check
+      - name: Run unit tests
+        env:
+          TOKEN: ci
+          DB_CONNECTION_STRING: ci
+          CACHE_CHAT_ID: ci
+        run: bun test
 
   extension:
     runs-on: ubuntu-latest
@@ -23,14 +30,12 @@ jobs:
         working-directory: extension
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: extension/package-lock.json
-      - run: npm ci
-      - run: npm run check
-      - run: npm run zip
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun run zip
 
   live:
     # one job per platform for at-a-glance visibility, downloading through WARP; non-gating
@@ -43,9 +48,10 @@ jobs:
         platform: [reddit, instagram, tiktok, twitter, threads, facebook, pinterest, soundcloud, youtube]
     steps:
       - uses: actions/checkout@v4
-      - uses: denoland/setup-deno@v2
+      - uses: oven-sh/setup-bun@v2
         with:
-          deno-version: v2.x
+          bun-version: latest
+      - run: bun install --frozen-lockfile
 
       - name: Install ffmpeg
         run: |
@@ -62,11 +68,11 @@ jobs:
             *) echo "WARP not needed for ${{ matrix.platform }}"; exit 0 ;;
           esac
           docker build -t umm-warp warp
-          docker run -d --name umm-warp -p 1080:1080 umm-warp
+          docker run -d --name umm-warp -p 8080:8080 umm-warp
           up=""
           for _ in $(seq 1 20); do
-            if curl -fsS --connect-timeout 3 --max-time 5 -x socks5h://127.0.0.1:1080 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | grep -q 'warp=on'; then
-              echo "WARP_PROXY=socks5://127.0.0.1:1080" >> "$GITHUB_ENV"
+            if curl -fsS --connect-timeout 3 --max-time 5 -x http://127.0.0.1:8080 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | grep -q 'warp=on'; then
+              echo "WARP_PROXY=http://127.0.0.1:8080" >> "$GITHUB_ENV"
               up=1
               echo "WARP is up"
               break
@@ -82,4 +88,4 @@ jobs:
           TOKEN: ci
           DB_CONNECTION_STRING: ci
           CACHE_CHAT_ID: ci
-        run: deno task test
+        run: bun test test/live.test.ts

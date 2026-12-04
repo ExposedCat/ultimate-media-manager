@@ -1,4 +1,4 @@
-import { assertEquals, assertRejects } from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 import { sendRichMessageWithFallback } from "../src/services/rich-message-send.ts";
 import {
 	type RichMessageData,
@@ -6,7 +6,7 @@ import {
 } from "../src/services/rich-message.ts";
 
 for (const sourceType of ["twitter", "reddit"] as const) {
-	Deno.test(`${sourceType} send retries preserve the post and stop at the first successful reduction`, async () => {
+	test(`${sourceType} send retries preserve the post and stop at the first successful reduction`, async () => {
 		for (const failures of [0, 1, 2, 3, 4]) {
 			const original: RichMessageData<string> = {
 				sourceType,
@@ -35,22 +35,16 @@ for (const sourceType of ["twitter", "reddit"] as const) {
 			const sent = await sendRichMessageWithFallback(original, async (data) => {
 				const count = data.metadata?.comments?.length ?? 0;
 				counts.push(count);
-				assertEquals(data.captionEnabled, true);
-				assertEquals(data.metadata?.text, "Root text");
-				assertEquals(data.metadata?.quotedPost, original.metadata?.quotedPost);
-				assertEquals(
-					data.metadata?.comments,
-					original.metadata?.comments?.slice(0, count),
-				);
-				assertEquals(
-					data.media.map((item) => item.media),
-					count === 20
+				expect(data.captionEnabled).toEqual(true);
+				expect(data.metadata?.text).toEqual("Root text");
+				expect(data.metadata?.quotedPost).toEqual(original.metadata?.quotedPost);
+				expect(data.metadata?.comments).toEqual(original.metadata?.comments?.slice(0, count));
+				expect(data.media.map((item) => item.media)).toEqual(count === 20
 						? ["root", "quote-or-root", "last-comment"]
-						: ["root", "quote-or-root"],
-				);
+						: ["root", "quote-or-root"]);
 				const message = buildRichMessage(data);
-				assertEquals(message.html?.includes("with comments"), count > 0);
-				assertEquals(message.html?.includes("Root text"), true);
+				expect(message.html?.includes("with comments")).toEqual(count > 0);
+				expect(message.html?.includes("Root text")).toEqual(true);
 				if (counts.length <= failures) {
 					throw {
 						error_code: 400,
@@ -59,23 +53,21 @@ for (const sourceType of ["twitter", "reddit"] as const) {
 				}
 				return "sent";
 			});
-			assertEquals(sent, "sent");
-			assertEquals(counts, [20, 19, 18, 10, 0].slice(0, failures + 1));
-			assertEquals(original, snapshot);
+			expect(sent).toEqual("sent");
+			expect(counts).toEqual([20, 19, 18, 10, 0].slice(0, failures + 1));
+			expect(original).toEqual(snapshot);
 		}
 	});
 }
 
-Deno.test("comment retries round down, skip duplicate counts and propagate the last send error", async () => {
+test("comment retries round down, skip duplicate counts and propagate the last send error", async () => {
 	for (const [count, expected] of [
 		[10, [10, 9, 5, 0]],
 		[1, [1, 0]],
 		[0, [0]],
 	] as const) {
 		const counts: number[] = [];
-		await assertRejects(
-			() =>
-				sendRichMessageWithFallback(
+		await expect(sendRichMessageWithFallback(
 					{
 						sourceType: "twitter",
 						baseHtml: "Sender",
@@ -95,15 +87,12 @@ Deno.test("comment retries round down, skip duplicate counts and propagate the l
 							description: "Bad Request: can't parse entities",
 						});
 					},
-				),
-			Error,
-			"send failed at 0 comments",
-		);
-		assertEquals(counts, [...expected]);
+				)).rejects.toThrow("send failed at 0 comments");
+		expect(counts).toEqual([...expected]);
 	}
 });
 
-Deno.test("comment fallback never resends after uncertain delivery or unrelated rejections", async () => {
+test("comment fallback never resends after uncertain delivery or unrelated rejections", async () => {
 	for (const error of [
 		{ error_code: 504, description: "Gateway Timeout" },
 		{ error_code: 500, description: "Internal Server Error" },
@@ -133,7 +122,7 @@ Deno.test("comment fallback never resends after uncertain delivery or unrelated 
 		} catch (error) {
 			caught = error;
 		}
-		assertEquals(caught, error);
-		assertEquals(attempts, 1);
+		expect(caught).toEqual(error);
+		expect(attempts).toEqual(1);
 	}
 });

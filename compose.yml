@@ -13,7 +13,7 @@ services:
     networks:
       - dev-infra
     healthcheck:
-      test: [ "CMD", "curl", "-fsS", "-x", "socks5h://127.0.0.1:1080", "https://www.cloudflare.com/cdn-cgi/trace" ]
+      test: [ "CMD", "curl", "-fsS", "-x", "http://127.0.0.1:8080", "https://www.cloudflare.com/cdn-cgi/trace" ]
       interval: 15s
       timeout: 5s
       retries: 8
@@ -31,7 +31,7 @@ services:
     env_file: .env
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://signoz-ingester:4318
-      WARP_PROXY: socks5://warp:1080
+      WARP_PROXY: http://warp:8080
       STASH_ORIGIN: "${STASH_ORIGIN:-https://ummr.mercat-pumpkinseed.ts.net}"
     ports:
       - "127.0.0.1:4832:3000"
@@ -41,7 +41,7 @@ services:
     networks:
       - dev-infra
     healthcheck:
-      test: [ "CMD", "deno", "eval", "const response = await fetch('http://127.0.0.1:3000/health').catch(() => null); Deno.exit(response?.ok ? 0 : 1)" ]
+      test: [ "CMD", "bun", "-e", "const response = await fetch('http://127.0.0.1:3000/health').catch(() => null); process.exit(response?.ok ? 0 : 1)" ]
       interval: 1s
       timeout: 2s
       retries: 5

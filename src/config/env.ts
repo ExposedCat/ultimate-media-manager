@@ -1,5 +1,5 @@
 function requireEnv(name: string) {
-	const value = Deno.env.get(name);
+	const value = Bun.env[name];
 	if (value === undefined) {
 		throw new Error(`ERROR: Required variable "${name}" is  not specified`);
 	}
@@ -7,7 +7,7 @@ function requireEnv(name: string) {
 }
 
 function optionalEnv(name: string) {
-	const value = Deno.env.get(name);
+	const value = Bun.env[name];
 	return value?.trim() ? value : undefined;
 }
 
@@ -17,5 +17,5 @@ export const APP_ENV = {
 	CACHE_CHAT_ID: requireEnv("CACHE_CHAT_ID"),
 	ADMIN_ID: optionalEnv("ADMIN_ID"),
 	WARP_PROXY: optionalEnv("WARP_PROXY"),
-	FFMPEG_PATH: Deno.env.get("FFMPEG_PATH") ?? "ffmpeg",
+	FFMPEG_PATH: Bun.env.FFMPEG_PATH ?? "ffmpeg",
 };

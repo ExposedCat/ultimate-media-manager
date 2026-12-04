@@ -1,4 +1,4 @@
-import { assertEquals, assertStrictEquals } from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 
 import {
 	type MessageLike,
@@ -19,7 +19,7 @@ function textMessage(text: string, urls: string[]): MessageLike {
 	};
 }
 
-Deno.test("standalone links allow X and Reddit comment counts for cleanup", () => {
+test("standalone links allow X and Reddit comment counts for cleanup", () => {
 	for (const url of [
 		"https://x.com/example/status/123?s=20",
 		"x.com/example/status/123",
@@ -29,19 +29,13 @@ Deno.test("standalone links allow X and Reddit comment counts for cleanup", () =
 		"https://www.reddit.com/r/pics/comments/abc/title/",
 	]) {
 		for (const suffix of ["", " 5", "\t12", " 0", " 005", " 5 \n"]) {
-			assertEquals(
-				isStandaloneUrlMessage(textMessage(url + suffix, [url]), url),
-				true,
-			);
-			assertEquals(
-				isStandaloneUrlMessage({ caption: url + suffix }, url),
-				true,
-			);
+			expect(isStandaloneUrlMessage(textMessage(url + suffix, [url]), url)).toEqual(true);
+			expect(isStandaloneUrlMessage({ caption: url + suffix }, url)).toEqual(true);
 		}
 	}
 });
 
-Deno.test("cleanup preserves other text, links, invalid counts and unsupported counts", () => {
+test("cleanup preserves other text, links, invalid counts and unsupported counts", () => {
 	const url = "https://x.com/example/status/123";
 	for (const text of [
 		`Check this: ${url} 5`,
@@ -57,27 +51,21 @@ Deno.test("cleanup preserves other text, links, invalid counts and unsupported c
 		`${url}\n5`,
 		`${url}5`,
 	]) {
-		assertEquals(isStandaloneUrlMessage(textMessage(text, [url]), url), false);
+		expect(isStandaloneUrlMessage(textMessage(text, [url]), url)).toEqual(false);
 	}
-	assertEquals(
-		isStandaloneUrlMessage(
+	expect(isStandaloneUrlMessage(
 			{
 				text: "Click here 5",
 				entities: [{ type: "text_link", offset: 0, length: 10, url }],
 			},
 			url,
-		),
-		false,
-	);
+		)).toEqual(false);
 	const instagram = "https://www.instagram.com/p/abc/";
-	assertEquals(isStandaloneUrlMessage({ text: instagram }, instagram), true);
-	assertEquals(
-		isStandaloneUrlMessage({ text: `${instagram} 5` }, instagram),
-		false,
-	);
+	expect(isStandaloneUrlMessage({ text: instagram }, instagram)).toEqual(true);
+	expect(isStandaloneUrlMessage({ text: `${instagram} 5` }, instagram)).toEqual(false);
 });
 
-Deno.test("matched URL selection prefers the triggering message", () => {
+test("matched URL selection prefers the triggering message", () => {
 	const trigger = textMessage("@ummrobot https://youtu.be/direct", [
 		"https://youtu.be/direct",
 	]);
@@ -90,12 +78,12 @@ Deno.test("matched URL selection prefers the triggering message", () => {
 		matchDownloadCommandInput,
 	);
 
-	assertEquals(result?.url, "https://youtu.be/direct");
-	assertEquals(result?.matchResult.type, "youtubeVideo");
-	assertStrictEquals(result?.sourceMessage, trigger);
+	expect(result?.url).toEqual("https://youtu.be/direct");
+	expect(result?.matchResult.type).toEqual("youtubeVideo");
+	expect(result?.sourceMessage).toBe(trigger);
 });
 
-Deno.test("matched URL selection falls back to the replied message", () => {
+test("matched URL selection falls back to the replied message", () => {
 	const trigger = textMessage("@ummrobot https://example.com/post", [
 		"https://example.com/post",
 	]);
@@ -108,48 +96,41 @@ Deno.test("matched URL selection falls back to the replied message", () => {
 		matchDownloadCommandInput,
 	);
 
-	assertEquals(result?.url, "https://youtu.be/reply");
-	assertEquals(result?.matchResult.type, "youtubeVideo");
-	assertStrictEquals(result?.sourceMessage, reply);
+	expect(result?.url).toEqual("https://youtu.be/reply");
+	expect(result?.matchResult.type).toEqual("youtubeVideo");
+	expect(result?.sourceMessage).toBe(reply);
 });
 
-Deno.test("matched URL selection ignores non-URL message text", () => {
+test("matched URL selection ignores non-URL message text", () => {
 	const trigger: MessageLike = {
 		text: "@ummrobot https://youtu.be/not-an-entity",
 		entities: [{ type: "mention", offset: 0, length: 9 }],
 	};
 
-	assertEquals(
-		findFirstMatchedUrlSource([trigger], matchDownloadCommandInput),
-		null,
-	);
+	expect(findFirstMatchedUrlSource([trigger], matchDownloadCommandInput)).toEqual(null);
 });
 
-Deno.test("download matching recognizes LinkedIn posts", () => {
+test("download matching recognizes LinkedIn posts", () => {
 	const url =
 		"https://www.linkedin.com/posts/example_activity-1234567890123456789-test";
 	const result = findFirstMatchedUrlSource(
 		[textMessage(url, [url])],
 		matchDownloadCommandInput,
 	);
-	assertEquals(result?.matchResult.type, "linkedin");
+	expect(result?.matchResult.type).toEqual("linkedin");
 });
 
-Deno.test("forward filtering ignores channel posts", () => {
-	assertEquals(
-		shouldIgnoreForwardedMessage(
+test("forward filtering ignores channel posts", () => {
+	expect(shouldIgnoreForwardedMessage(
 			{
 				forward_origin: { type: "channel" },
 			},
 			"supergroup",
-		),
-		true,
-	);
+		)).toEqual(true);
 });
 
-Deno.test("forward filtering ignores bot messages", () => {
-	assertEquals(
-		shouldIgnoreForwardedMessage(
+test("forward filtering ignores bot messages", () => {
+	expect(shouldIgnoreForwardedMessage(
 			{
 				forward_origin: {
 					type: "user",
@@ -157,26 +138,21 @@ Deno.test("forward filtering ignores bot messages", () => {
 				},
 			},
 			"group",
-		),
-		true,
-	);
+		)).toEqual(true);
 });
 
-Deno.test("forward filtering allows every origin in private chats", () => {
+test("forward filtering allows every origin in private chats", () => {
 	const allowedOrigins: MessageLike["forward_origin"][] = [
 		{ type: "channel" },
 		{ type: "user", sender_user: { is_bot: true } },
 	];
 
 	for (const forward_origin of allowedOrigins) {
-		assertEquals(
-			shouldIgnoreForwardedMessage({ forward_origin }, "private"),
-			false,
-		);
+		expect(shouldIgnoreForwardedMessage({ forward_origin }, "private")).toEqual(false);
 	}
 });
 
-Deno.test("forward filtering allows other forwarded messages", () => {
+test("forward filtering allows other forwarded messages", () => {
 	const allowedOrigins: MessageLike["forward_origin"][] = [
 		{ type: "user", sender_user: { is_bot: false } },
 		{ type: "hidden_user" },
@@ -184,9 +160,6 @@ Deno.test("forward filtering allows other forwarded messages", () => {
 	];
 
 	for (const forward_origin of allowedOrigins) {
-		assertEquals(
-			shouldIgnoreForwardedMessage({ forward_origin }, "supergroup"),
-			false,
-		);
+		expect(shouldIgnoreForwardedMessage({ forward_origin }, "supergroup")).toEqual(false);
 	}
 });

@@ -9,18 +9,16 @@ export const warpFetch: typeof fetch | undefined = proxy
 	? warpClientFetch(proxy)
 	: undefined;
 
-function warpClientFetch(url: string): typeof fetch {
-	const client = Deno.createHttpClient({ proxy: { url } });
-	return async (input, init) => {
+function warpClientFetch(proxyUrl: string): typeof fetch {
+	return (async (input: string | URL | Request, init?: RequestInit) => {
+		const requestInit = { ...init, proxy: proxyUrl } as RequestInit;
 		for (let attempt = 1; attempt < PROXY_RETRY_ATTEMPTS; attempt++) {
 			try {
-				return await fetch(input, { ...init, client });
+				return await fetch(input, requestInit);
 			} catch {
-				await new Promise((resolve) =>
-					setTimeout(resolve, PROXY_RETRY_DELAY_MS),
-				);
+				await Bun.sleep(PROXY_RETRY_DELAY_MS);
 			}
 		}
-		return await fetch(input, { ...init, client });
-	};
+		return await fetch(input, requestInit);
+	}) as typeof fetch;
 }

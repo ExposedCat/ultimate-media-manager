@@ -1,4 +1,4 @@
-import { assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 import type { PostfetchResult } from "@postfetch/core";
 
 import { initLocaleEngine } from "../src/config/locale-engine.ts";
@@ -51,14 +51,14 @@ const result: PostfetchResult = {
 };
 const expected = `<a href="tg://user?id=42">Sender &amp; Friend</a> shared <a href="${escapeHtml(spotifyUrl)}">this song</a> (<a href="${youtubeUrl}">source</a>)`;
 
-Deno.test("Spotify match failures explain the missing YouTube match instead of saying the post was removed", async () => {
+test("Spotify match failures explain the missing YouTube match instead of saying the post was removed", async () => {
 	const originalFetch = globalThis.fetch;
 	const replies: string[] = [];
 	const error = Object.assign(
 		new Error("No matching YouTube video found for this Spotify track"),
 		{ status: 404, reason: "noMatch" },
 	);
-	globalThis.fetch = () => Promise.reject(error);
+	globalThis.fetch = (() => Promise.reject(error)) as unknown as typeof fetch;
 	try {
 		const sent = await downloadMatchedUrl(
 			{
@@ -72,24 +72,24 @@ Deno.test("Spotify match failures explain the missing YouTube match instead of s
 			} as unknown as CustomContext,
 			spotifyUrl,
 		);
-		assertEquals(sent, false);
-		assertEquals(replies.length, 1);
-		assertStringIncludes(replies[0], "No matching YouTube video found");
-		assertEquals(replies[0].includes("Post was removed"), false);
+		expect(sent).toEqual(false);
+		expect(replies.length).toEqual(1);
+		expect(replies[0]).toContain("No matching YouTube video found");
+		expect(replies[0].includes("Post was removed")).toEqual(false);
 	} finally {
 		globalThis.fetch = originalFetch;
 	}
 });
 
-Deno.test("Spotify YouTube bot checks explain the upstream block", async () => {
+test("Spotify YouTube bot checks explain the upstream block", async () => {
 	const originalFetch = globalThis.fetch;
 	const replies: string[] = [];
-	globalThis.fetch = () =>
+	globalThis.fetch = (() =>
 		Promise.reject(
 			new Error(
 				"YouTube resolution failed: Sign in to confirm you’re not a bot; visionOS HLS: Sign in to confirm you’re not a bot",
 			),
-		);
+		)) as unknown as typeof fetch;
 	try {
 		const sent = await downloadMatchedUrl(
 			{
@@ -103,19 +103,16 @@ Deno.test("Spotify YouTube bot checks explain the upstream block", async () => {
 			} as unknown as CustomContext,
 			"https://open.spotify.com/track/1dxbCgNcuuQcqdJopqhv2N?si=aeI6zThVTbS3vtdjS6FAKg&utm_source=copy-link",
 		);
-		assertEquals(sent, false);
-		assertEquals(replies.length, 1);
-		assertStringIncludes(
-			replies[0],
-			"YouTube blocked the download with a bot check",
-		);
-		assertEquals(replies[0].includes("error unknown"), false);
+		expect(sent).toEqual(false);
+		expect(replies.length).toEqual(1);
+		expect(replies[0]).toContain("YouTube blocked the download with a bot check");
+		expect(replies[0].includes("error unknown")).toEqual(false);
 	} finally {
 		globalThis.fetch = originalFetch;
 	}
 });
 
-Deno.test("auto-download and command match Spotify tracks and YouTube Music", () => {
+test("auto-download and command match Spotify tracks and YouTube Music", () => {
 	for (const matcher of [matchInput, matchDownloadCommandInput]) {
 		for (const url of [
 			spotifyUrl,
@@ -123,9 +120,9 @@ Deno.test("auto-download and command match Spotify tracks and YouTube Music", ()
 			"https://open.spotify.com/intl-de/track/2qGURS7y8zM7STkxOLgnWO/",
 			"https://open.spotify.com/embed/track/2qGURS7y8zM7STkxOLgnWO",
 		]) {
-			assertEquals(matcher(url).type, "spotify", url);
+			expect(matcher(url).type).toEqual("spotify");
 		}
-		assertEquals(matcher(musicUrl).type, "youtubeMusic");
+		expect(matcher(musicUrl).type).toEqual("youtubeMusic");
 		for (const url of [
 			"https://open.spotify.com/album/2qGURS7y8zM7STkxOLgnWO",
 			"https://open.spotify.com/playlist/2qGURS7y8zM7STkxOLgnWO",
@@ -133,14 +130,14 @@ Deno.test("auto-download and command match Spotify tracks and YouTube Music", ()
 			"https://open.spotify.com/track/invalid",
 			"https://example.com/open.spotify.com/track/2qGURS7y8zM7STkxOLgnWO",
 		]) {
-			assertEquals(matcher(url).type, null, url);
+			expect(matcher(url).type).toEqual(null);
 		}
 	}
-	assertEquals(matchInput(youtubeUrl).type, null);
-	assertEquals(matchDownloadCommandInput(youtubeUrl).type, "youtubeVideo");
+	expect(matchInput(youtubeUrl).type).toEqual(null);
+	expect(matchDownloadCommandInput(youtubeUrl).type).toEqual("youtubeVideo");
 });
 
-Deno.test("Spotify playlists are skipped before download side effects", async () => {
+test("Spotify playlists are skipped before download side effects", async () => {
 	const calls: string[] = [];
 	const playlistContext = {
 		from: { id: 42, first_name: "Test" },
@@ -158,22 +155,19 @@ Deno.test("Spotify playlists are skipped before download side effects", async ()
 	});
 	try {
 		for (const matcher of [matchInput, matchDownloadCommandInput]) {
-			assertEquals(
-				await downloadMatchedUrl(playlistContext, spotifyPlaylistUrl, matcher),
-				false,
-			);
+			expect(await downloadMatchedUrl(playlistContext, spotifyPlaylistUrl, matcher)).toEqual(false);
 		}
-		assertEquals(calls, []);
+		expect(calls).toEqual([]);
 	} finally {
 		deleteCachedMedia(spotifyPlaylistUrl);
 	}
 });
 
-Deno.test("Spotify captions preserve the matched source in regular and rich messages", () => {
+test("Spotify captions preserve the matched source in regular and rich messages", () => {
 	const meta = toCaptionMeta(result);
-	assertEquals(meta?.youtubeUrl, youtubeUrl);
-	assertEquals(meta?.title, "Song");
-	assertEquals(meta?.authorName, "Artist");
+	expect(meta?.youtubeUrl).toEqual(youtubeUrl);
+	expect(meta?.title).toEqual("Song");
+	expect(meta?.authorName).toEqual("Artist");
 	for (const mediaKind of ["video", "audio"] as const) {
 		const base = buildDownloadResponseBaseText(
 			ctx,
@@ -182,7 +176,7 @@ Deno.test("Spotify captions preserve the matched source in regular and rich mess
 			undefined,
 			meta,
 		);
-		assertEquals(base, expected);
+		expect(base).toEqual(expected);
 		const text = buildDownloadResponseText(
 			ctx,
 			data,
@@ -190,8 +184,8 @@ Deno.test("Spotify captions preserve the matched source in regular and rich mess
 			undefined,
 			meta,
 		);
-		assertStringIncludes(text, expected);
-		assertStringIncludes(text, 'emoji-id="5431766850587347346"');
+		expect(text).toContain(expected);
+		expect(text).toContain('emoji-id="5431766850587347346"');
 		const rich = buildRichMessage({
 			baseHtml: base,
 			captionEnabled: true,
@@ -199,22 +193,16 @@ Deno.test("Spotify captions preserve the matched source in regular and rich mess
 			metadata: meta,
 			sourceType: "spotify",
 		});
-		assertStringIncludes(rich.html ?? "", expected);
-		assertStringIncludes(rich.html ?? "", 'emoji-id="5431766850587347346"');
+		expect(rich.html ?? "").toContain(expected);
+		expect(rich.html ?? "").toContain('emoji-id="5431766850587347346"');
 	}
-	assertEquals(
-		buildDownloadResponseBaseText(ctx, data, "video"),
-		expected.slice(0, expected.indexOf(" (<a")),
-	);
-	assertStringIncludes(
-		buildDownloadResponseBaseText(ctx, data, "video", undefined, {
+	expect(buildDownloadResponseBaseText(ctx, data, "video")).toEqual(expected.slice(0, expected.indexOf(" (<a")));
+	expect(buildDownloadResponseBaseText(ctx, data, "video", undefined, {
 			youtubeUrl: `${youtubeUrl}&feature="test"`,
-		}),
-		`${youtubeUrl}&amp;feature=&quot;test&quot;`,
-	);
+		})).toContain(`${youtubeUrl}&amp;feature=&quot;test&quot;`);
 });
 
-Deno.test("Spotify live fallbacks label the selected source as a live recording", () => {
+test("Spotify live fallbacks label the selected source as a live recording", () => {
 	const liveResult = {
 		...result,
 		metadata: {
@@ -227,7 +215,7 @@ Deno.test("Spotify live fallbacks label the selected source as a live recording"
 		},
 	} as PostfetchResult;
 	const meta = toCaptionMeta(liveResult);
-	assertEquals(meta?.youtubeLiveFallback, true);
+	expect(meta?.youtubeLiveFallback).toEqual(true);
 	const text = buildDownloadResponseBaseText(
 		ctx,
 		data,
@@ -235,11 +223,11 @@ Deno.test("Spotify live fallbacks label the selected source as a live recording"
 		undefined,
 		meta,
 	);
-	assertStringIncludes(text, `(<a href="${youtubeUrl}">live recording</a>)`);
-	assertEquals(text.includes(">source</a>"), false);
+	expect(text).toContain(`(<a href="${youtubeUrl}">live recording</a>)`);
+	expect(text.includes(">source</a>")).toEqual(false);
 });
 
-Deno.test("YouTube captions distinguish Shorts, videos, and music while preserving links and icons", () => {
+test("YouTube captions distinguish Shorts, videos, and music while preserving links and icons", () => {
 	for (const [url, kind, emojiId] of [
 		[musicUrl, "song", "5404657863123550178"],
 		[youtubeUrl, "video", "5454010052421626926"],
@@ -263,16 +251,13 @@ Deno.test("YouTube captions distinguish Shorts, videos, and music while preservi
 			{ ...data, sourceType, url },
 			"video",
 		);
-		assertStringIncludes(text, `emoji-id="${emojiId}"`);
-		assertStringIncludes(
-			text,
-			`<a href="tg://user?id=42">Sender &amp; Friend</a> shared <a href="${escapeHtml(url)}">this ${kind}</a>`,
-		);
-		assertEquals(text.includes(">source</a>"), false);
+		expect(text).toContain(`emoji-id="${emojiId}"`);
+		expect(text).toContain(`<a href="tg://user?id=42">Sender &amp; Friend</a> shared <a href="${escapeHtml(url)}">this ${kind}</a>`);
+		expect(text.includes(">source</a>")).toEqual(false);
 	}
 });
 
-Deno.test("cached YouTube downloads preserve the Short, video, or song label", async () => {
+test("cached YouTube downloads preserve the Short, video, or song label", async () => {
 	for (const [url, kind] of [
 		[shortsUrl, "short"],
 		[youtubeUrl, "video"],
@@ -294,19 +279,16 @@ Deno.test("cached YouTube downloads preserve the Short, video, or song label", a
 				url,
 				matchDownloadCommandInput,
 			);
-			assertEquals(sent, true);
-			assertEquals(sentMessages.length, 1);
-			assertStringIncludes(
-				sentMessages[0].html ?? "",
-				`<a href="${escapeHtml(url)}">this ${kind}</a>`,
-			);
+			expect(sent).toEqual(true);
+			expect(sentMessages.length).toEqual(1);
+			expect(sentMessages[0].html ?? "").toContain(`<a href="${escapeHtml(url)}">this ${kind}</a>`);
 		} finally {
 			deleteCachedMedia(url);
 		}
 	}
 });
 
-Deno.test("Spotify auto-download keeps both caption links when reusing cached media", async () => {
+test("Spotify auto-download keeps both caption links when reusing cached media", async () => {
 	const sentMessages: { html?: string }[] = [];
 	setCachedMedia(spotifyUrl, {
 		kind: "video",
@@ -326,13 +308,10 @@ Deno.test("Spotify auto-download keeps both caption links when reusing cached me
 			} as unknown as CustomContext,
 			spotifyUrl,
 		);
-		assertEquals(sent, true);
-		assertEquals(sentMessages.length, 1);
-		assertStringIncludes(sentMessages[0].html ?? "", expected);
-		assertStringIncludes(
-			sentMessages[0].html ?? "",
-			'emoji-id="5431766850587347346"',
-		);
+		expect(sent).toEqual(true);
+		expect(sentMessages.length).toEqual(1);
+		expect(sentMessages[0].html ?? "").toContain(expected);
+		expect(sentMessages[0].html ?? "").toContain('emoji-id="5431766850587347346"');
 	} finally {
 		deleteCachedMedia(spotifyUrl);
 	}

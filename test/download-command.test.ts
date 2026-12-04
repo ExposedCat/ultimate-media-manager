@@ -1,4 +1,4 @@
-import { assertEquals } from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 import { Api, Bot, Context } from "grammy";
 import type { Message, MessageOrigin } from "grammy/types";
 
@@ -39,7 +39,7 @@ const origins: MessageOrigin[] = [
 	},
 ];
 
-Deno.test("automatic YouTube video downloads use @vid attribution and normal cleanup", async () => {
+test("automatic YouTube video downloads use @vid attribution and normal cleanup", async () => {
 	const url = "https://www.youtube.com/watch?v=abcdefghijk";
 	const bot = new Bot<CustomContext>("test");
 	setupControllers(bot);
@@ -115,7 +115,7 @@ Deno.test("automatic YouTube video downloads use @vid attribution and normal cle
 				objects: { chat: { settings: { cleanup } } },
 			});
 			await bot.middleware()(ctx, () => Promise.resolve());
-			assertEquals(calls, expected);
+			expect(calls).toEqual(expected);
 		}
 	} finally {
 		deleteCachedMedia(url);
@@ -124,7 +124,7 @@ Deno.test("automatic YouTube video downloads use @vid attribution and normal cle
 
 for (const origin of origins) {
 	for (const reply of [false, true]) {
-		Deno.test(`/download handles ${origin.type} forwards ${reply ? "in replies" : "directly"}`, async () => {
+		test(`/download handles ${origin.type} forwards ${reply ? "in replies" : "directly"}`, async () => {
 			const url = `https://x.com/example/status/download-${origin.type}-${reply}`;
 			const command = "/download@download_test_bot";
 			const source = {
@@ -185,8 +185,8 @@ for (const origin of origins) {
 					fallthrough = true;
 					return Promise.resolve();
 				});
-				assertEquals(messages.length, 1);
-				assertEquals(fallthrough, false);
+				expect(messages.length).toEqual(1);
+				expect(fallthrough).toEqual(false);
 			} finally {
 				deleteCachedMedia(url);
 			}

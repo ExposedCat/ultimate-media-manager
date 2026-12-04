@@ -1,8 +1,5 @@
 import { Readable } from "node:stream";
 
-const TELEGRAM_POOL_IDLE_TIMEOUT_MS = 15_000;
-const TELEGRAM_POOL_MAX_IDLE_PER_HOST = 2;
-
 type PolyfillAbortSignal = {
 	readonly aborted: boolean;
 	addEventListener(
@@ -18,20 +15,12 @@ type GrammyFetchInit = Omit<RequestInit, "body" | "signal"> & {
 };
 
 /**
- * Bridges npm:grammy's Node fetch contract to Deno's native HTTP client with a
- * bounded idle socket pool so stale keep-alive sockets are not reused after idle gaps.
+ * Bridges npm:grammy's Node fetch contract to Bun's native fetch client so
+ * requests do not go through node-fetch's keep-alive Agent pool.
  */
 export function createTelegramFetch(options?: {
-	client?: Deno.HttpClient;
 	fetch?: typeof globalThis.fetch;
 }) {
-	const ownedClient = options?.client
-		? undefined
-		: Deno.createHttpClient({
-				poolIdleTimeout: TELEGRAM_POOL_IDLE_TIMEOUT_MS,
-				poolMaxIdlePerHost: TELEGRAM_POOL_MAX_IDLE_PER_HOST,
-			});
-	const httpClient = options?.client ?? ownedClient;
 	const baseFetch = options?.fetch ?? globalThis.fetch;
 
 	const telegramFetch = (
@@ -53,19 +42,17 @@ export function createTelegramFetch(options?: {
 		headers.delete("connection");
 		const body =
 			init?.body instanceof Readable
-				? (Readable.toWeb(init.body) as BodyInit)
+				? (Readable.toWeb(init.body) as unknown as RequestInit["body"])
 				: init?.body;
 		return baseFetch(input, {
 			method: init?.method,
 			headers,
 			body,
 			signal: controller.signal,
-			...(httpClient && { client: httpClient }),
 		});
 	};
 
 	return {
 		fetch: telegramFetch as unknown as typeof fetch,
-		close: () => ownedClient?.close(),
 	};
 }

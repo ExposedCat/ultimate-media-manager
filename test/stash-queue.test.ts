@@ -1,4 +1,5 @@
-import { assert, assertEquals } from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { MongoClient, ObjectId } from "mongodb";
 import { initLocaleEngine } from "../src/config/locale-engine.ts";
 import {
@@ -9,11 +10,10 @@ import type { StashChats } from "../src/stash/chats.ts";
 import { StashShares } from "../src/stash/shares.ts";
 import type { Bot } from "../src/types/telegram.ts";
 
-const mongoUrl = Deno.env.get("STASH_TEST_MONGO");
-Deno.test({
-	name: "Stash resumes its queue in order and credits confirmed deliveries once per account",
-	ignore: !mongoUrl,
-	async fn() {
+const mongoUrl = Bun.env.STASH_TEST_MONGO;
+test.skipIf(!mongoUrl)(
+	"Stash resumes its queue in order and credits confirmed deliveries once per account",
+	async () => {
 		const client = await new MongoClient(String(mongoUrl)).connect();
 		const db = client.db(`stash_test_${new ObjectId().toHexString()}`);
 		const account = { id: 42, name: "User" };
@@ -82,35 +82,26 @@ Deno.test({
 			const responses = await Promise.all(
 				Array.from({ length: 5 }, () => queue.start(account, next)),
 			);
-			assertEquals(responses.filter((r) => r.status === 202).length, 1);
+			expect(responses.filter((r) => r.status === 202).length).toEqual(1);
 			const third = input();
 			await queue.start(account, third);
-			assertEquals((await queue.queue(account)).active, 3);
-			assertEquals((await queue.queue(account)).issue?.state, "unknown");
-			assertEquals((await queue.queue(other)).issue, null);
-			assertEquals(await queue.get(other, saved.id), null);
-			assertEquals(deliveries, [chatId]);
+			expect((await queue.queue(account)).active).toEqual(3);
+			expect((await queue.queue(account)).issue?.state).toEqual("unknown");
+			expect((await queue.queue(other)).issue).toEqual(null);
+			expect(await queue.get(other, saved.id)).toEqual(null);
+			expect(deliveries).toEqual([chatId]);
 			await queue.dismiss(other, interrupted.id);
 			assert((await queue.queue(account)).issue);
 			await queue.dismiss(account, interrupted.id);
 			held.resolve();
 			for (let i = 0; i < 200 && (await queue.queue(account)).active > 0; i++)
 				await new Promise((resolve) => setTimeout(resolve, 10));
-			assertEquals((await queue.queue(account)).active, 0);
-			assertEquals(deliveries, [chatId, -100, chatId]);
-			assertEquals((await queue.start(account, next)).status, 200);
-			assertEquals(
-				await db.collection("stashShareReceipts").countDocuments(),
-				3,
-			);
-			assertEquals(
-				(await queue.rankedChats(account, false)).map((chat) => chat.id),
-				[chatId, -100],
-			);
-			assertEquals(
-				(await queue.rankedChats(other, false)).map((chat) => chat.id),
-				[-100, chatId],
-			);
+			expect((await queue.queue(account)).active).toEqual(0);
+			expect(deliveries).toEqual([chatId, -100, chatId]);
+			expect((await queue.start(account, next)).status).toEqual(200);
+			expect(await db.collection("stashShareReceipts").countDocuments()).toEqual(3);
+			expect((await queue.rankedChats(account, false)).map((chat) => chat.id)).toEqual([chatId, -100]);
+			expect((await queue.rankedChats(other, false)).map((chat) => chat.id)).toEqual([-100, chatId]);
 		} finally {
 			held.resolve();
 			deleteCachedMedia(url);
@@ -118,4 +109,4 @@ Deno.test({
 			await client.close();
 		}
 	},
-});
+);

@@ -1,4 +1,5 @@
-import { assert, assertEquals, assertRejects } from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
 
 import { APP_ENV } from "../src/config/env.ts";
 import { downloadWithPostfetch } from "../src/services/postfetch.ts";
@@ -11,35 +12,39 @@ const botCheck = "Sign in to confirm you’re not a bot";
 
 // A tiny real MP4 exercises the final media download and normalization as well
 // as resolution, so mixing proxy and direct routes cannot pass unnoticed.
-const video = await new Deno.Command(APP_ENV.FFMPEG_PATH, {
-	args: [
-		"-hide_banner",
-		"-loglevel",
-		"error",
-		"-f",
-		"lavfi",
-		"-i",
-		"color=red:s=160x120:r=1:d=1",
-		"-an",
-		"-c:v",
-		"mpeg4",
-		"-pix_fmt",
-		"yuv420p",
-		"-movflags",
-		"frag_keyframe+empty_moov",
-		"-f",
-		"mp4",
-		"pipe:1",
-	],
-	stdout: "piped",
-	stderr: "piped",
-})
-	.output()
-	.catch(() => null);
+const video = (() => {
+	try {
+		return Bun.spawnSync(
+			[
+				APP_ENV.FFMPEG_PATH,
+				"-hide_banner",
+				"-loglevel",
+				"error",
+				"-f",
+				"lavfi",
+				"-i",
+				"color=red:s=160x120:r=1:d=1",
+				"-an",
+				"-c:v",
+				"mpeg4",
+				"-pix_fmt",
+				"yuv420p",
+				"-movflags",
+				"frag_keyframe+empty_moov",
+				"-f",
+				"mp4",
+				"pipe:1",
+			],
+			{ stdout: "pipe", stderr: "pipe" },
+		);
+	} catch {
+		return null;
+	}
+})();
 
 function fixture(options: { blocked?: boolean; noMatch?: boolean } = {}) {
 	const requests: string[] = [];
-	const fetcher: typeof fetch = async (input) => {
+	const fetcher: typeof fetch = (async (input) => {
 		const requested = String(input);
 		requests.push(requested);
 		if (requested === `https://open.spotify.com/embed/track/${id}`) {
@@ -122,17 +127,16 @@ function fixture(options: { blocked?: boolean; noMatch?: boolean } = {}) {
 			});
 		}
 		throw new Error(`Unexpected request: ${requested}`);
-	};
+	}) as typeof fetch;
 	return { fetch: fetcher, requests };
 }
 
 for (const blocked of [true, false]) {
-	Deno.test({
-		name: blocked
+	test.skipIf(!video?.success)(
+		blocked
 			? "Spotify retries a WARP YouTube bot check with direct resolution and media download"
 			: "Spotify keeps successful resolution and media download on WARP",
-		ignore: !video?.success,
-	}, async () => {
+		async () => {
 		const originalFetch = globalThis.fetch;
 		const proxy = fixture({ blocked });
 		const direct = fixture();
@@ -140,61 +144,47 @@ for (const blocked of [true, false]) {
 		try {
 			const result = await downloadWithPostfetch(url, {}, proxy.fetch);
 			assert(result?.type === "single");
-			assertEquals(result.mediaKind, "video");
+			expect(result.mediaKind).toEqual("video");
 			assert(result.file.data.length > 0);
 			assert(result.file.thumbnail && result.file.thumbnail.length > 0);
-			assertEquals(result.metadata?.title, "Лишь однажды");
-			assertEquals(
-				result.metadata?.youtubeUrl,
-				`https://www.youtube.com/watch?v=${videoId}`,
-			);
-			assertEquals(proxy.requests.includes(mediaUrl), !blocked);
-			assertEquals(direct.requests.includes(mediaUrl), blocked);
-			assertEquals(
-				direct.requests.filter((request) => request.includes("/embed/track/"))
-					.length,
-				blocked ? 1 : 0,
-			);
-			if (!blocked) assertEquals(direct.requests, []);
+			expect(result.metadata?.title).toEqual("Лишь однажды");
+			expect(result.metadata?.youtubeUrl).toEqual(`https://www.youtube.com/watch?v=${videoId}`);
+			expect(proxy.requests.includes(mediaUrl)).toEqual(!blocked);
+			expect(direct.requests.includes(mediaUrl)).toEqual(blocked);
+			expect(direct.requests.filter((request) => request.includes("/embed/track/"))
+					.length).toEqual(blocked ? 1 : 0);
+			if (!blocked) expect(direct.requests).toEqual([]);
 		} finally {
 			globalThis.fetch = originalFetch;
 		}
 	});
 }
 
-Deno.test("Spotify does not retry missing matches through a different route", async () => {
+test("Spotify does not retry missing matches through a different route", async () => {
 	const originalFetch = globalThis.fetch;
 	let directRequests = 0;
-	globalThis.fetch = () => {
+	globalThis.fetch = (() => {
 		directRequests++;
 		throw new Error("Unexpected direct retry");
-	};
+	}) as unknown as typeof fetch;
 	try {
-		const error = await assertRejects(() =>
+		await expect(
 			downloadWithPostfetch(url, {}, fixture({ noMatch: true }).fetch),
-		);
-		assertEquals((error as { reason?: string }).reason, "noMatch");
-		assertEquals(directRequests, 0);
+		).rejects.toMatchObject({ reason: "noMatch" });
+		expect(directRequests).toEqual(0);
 	} finally {
 		globalThis.fetch = originalFetch;
 	}
 });
 
-Deno.test("Spotify stops after one direct retry when both routes are bot-blocked", async () => {
+test("Spotify stops after one direct retry when both routes are bot-blocked", async () => {
 	const originalFetch = globalThis.fetch;
 	const direct = fixture({ blocked: true });
 	globalThis.fetch = direct.fetch;
 	try {
-		await assertRejects(
-			() => downloadWithPostfetch(url, {}, fixture({ blocked: true }).fetch),
-			Error,
-			`YouTube resolution failed: ${botCheck}`,
-		);
-		assertEquals(
-			direct.requests.filter((request) => request.includes("/embed/track/"))
-				.length,
-			1,
-		);
+		await expect(downloadWithPostfetch(url, {}, fixture({ blocked: true }).fetch)).rejects.toThrow(`YouTube resolution failed: ${botCheck}`);
+		expect(direct.requests.filter((request) => request.includes("/embed/track/"))
+				.length).toEqual(1);
 	} finally {
 		globalThis.fetch = originalFetch;
 	}

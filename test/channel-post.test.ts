@@ -1,4 +1,4 @@
-import { assertEquals } from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 import type { MessageEntity } from "grammy/types";
 
 import { entitiesToRichHtml } from "../src/helpers/entities.ts";
@@ -35,7 +35,7 @@ function testContext(edits: unknown[], fail?: (call: number) => unknown) {
 	} as unknown as CustomContext;
 }
 
-Deno.test("channel post marks accept URLs, hyperlinks and the caption flag", () => {
+test("channel post marks accept URLs, hyperlinks and the caption flag", () => {
 	const text =
 		"A {https://www.instagram.com/p/abc/} B {link:caption} C {https://example.com} D {nope}";
 	const entities: MessageEntity[] = [
@@ -47,7 +47,7 @@ Deno.test("channel post marks accept URLs, hyperlinks and the caption flag", () 
 			url: "https://x.com/user/status/1",
 		},
 	];
-	assertEquals(findChannelPostMarks(text, entities), [
+	expect(findChannelPostMarks(text, entities)).toEqual([
 		{
 			offset: 2,
 			length: 34,
@@ -65,7 +65,7 @@ Deno.test("channel post marks accept URLs, hyperlinks and the caption flag", () 
 	]);
 });
 
-Deno.test("entities become rich paragraphs, quotes and code blocks", () => {
+test("entities become rich paragraphs, quotes and code blocks", () => {
 	const text = "Hi <bold>\nline\n\nquote\ncode";
 	const entities: MessageEntity[] = [
 		{ type: "bold", offset: 3, length: 6 },
@@ -73,22 +73,18 @@ Deno.test("entities become rich paragraphs, quotes and code blocks", () => {
 		{ type: "expandable_blockquote", offset: 16, length: 5 },
 		{ type: "pre", offset: 22, length: 4, language: "ts" },
 	];
-	assertEquals(
-		entitiesToRichHtml(text, entities),
-		'<p>Hi <b>&lt;b<i>old&gt;</i></b><i><br>line</i></p>\n<blockquote expandable>quote</blockquote>\n<pre><code class="language-ts">code</code></pre>',
-	);
+	expect(entitiesToRichHtml(text, entities)).toEqual('<p>Hi <b>&lt;b<i>old&gt;</i></b><i><br>line</i></p>\n<blockquote expandable>quote</blockquote>\n<pre><code class="language-ts">code</code></pre>');
 });
 
-Deno.test("links stay inline and downloaded content splits the post", () => {
+test("links stay inline and downloaded content splits the post", () => {
 	const text = "Look {https://www.instagram.com/p/abc} wow";
 	const marks = findChannelPostMarks(text);
 	const link = '<a href="https://www.instagram.com/p/abc">Instagram post</a>';
 
-	assertEquals(buildChannelPostMessage(text, [], marks, [link], [null]), {
+	expect(buildChannelPostMessage(text, [], marks, [link], [null])).toEqual({
 		html: `<p>Look ${link} wow</p>`,
 	});
-	assertEquals(
-		buildChannelPostMessage(
+	expect(buildChannelPostMessage(
 			text,
 			[],
 			marks,
@@ -101,15 +97,13 @@ Deno.test("links stay inline and downloaded content splits the post", () => {
 					],
 				},
 			],
-		),
-		{
+		)).toEqual({
 			html: '<p>Look</p>\n<img src="tg://photo?id=link0_0"/>\n<p>wow</p>',
 			media: [{ id: "link0_0", media: { type: "photo", media: "photo-id" } }],
-		},
-	);
+		});
 });
 
-Deno.test("channel posts show a link first, then inject content and caption", async () => {
+test("channel posts show a link first, then inject content and caption", async () => {
 	const url = "https://www.instagram.com/p/channel-caption";
 	setCachedMedia(url, {
 		kind: "video",
@@ -124,7 +118,7 @@ Deno.test("channel posts show a link first, then inject content and caption", as
 			text: `Intro\n{${url}:caption}\nOutro`,
 		});
 
-		assertEquals(edits, [
+		expect(edits).toEqual([
 			{
 				html: `<p>Intro<br>${INSTAGRAM_EMOJI} <a href="${url}">Instagram post</a><br>Outro</p>`,
 			},
@@ -147,7 +141,7 @@ Deno.test("channel posts show a link first, then inject content and caption", as
 	}
 });
 
-Deno.test("rejected captions retry without them and other failures keep the link", async () => {
+test("rejected captions retry without them and other failures keep the link", async () => {
 	const url = "https://www.instagram.com/p/channel-rejected";
 	setCachedMedia(url, {
 		kind: "image",
@@ -164,8 +158,8 @@ Deno.test("rejected captions retry without them and other failures keep the link
 			testContext(edits, (call) => (call === 2 ? captionError : null)),
 			{ chat: { id: -100 }, message_id: 7, text: `{${url}:caption}` },
 		);
-		assertEquals(edits.length, 3);
-		assertEquals(edits[2], {
+		expect(edits.length).toEqual(3);
+		expect(edits[2]).toEqual({
 			html: '<img src="tg://photo?id=link0_0"/>',
 			media: [{ id: "link0_0", media: { type: "photo", media: "photo-id" } }],
 		});
@@ -177,18 +171,18 @@ Deno.test("rejected captions retry without them and other failures keep the link
 			),
 			{ chat: { id: -100 }, message_id: 7, text: `{${url}}` },
 		);
-		assertEquals(failedEdits.length, 2);
+		expect(failedEdits.length).toEqual(2);
 	} finally {
 		deleteCachedMedia(url);
 	}
 });
 
-Deno.test("posts without supported marks are left untouched", async () => {
+test("posts without supported marks are left untouched", async () => {
 	const edits: unknown[] = [];
 	await processChannelPost(testContext(edits), {
 		chat: { id: -100 },
 		message_id: 7,
 		text: "Plain https://www.instagram.com/p/abc and {https://example.com}",
 	});
-	assertEquals(edits, []);
+	expect(edits).toEqual([]);
 });

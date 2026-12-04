@@ -1,4 +1,4 @@
-import { assertEquals, assertStringIncludes } from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 import { downloadWithPostfetch } from "../../src/services/postfetch.ts";
 import {
 	buildRichMessage,
@@ -17,10 +17,10 @@ const card = {
 	},
 };
 
-Deno.test("UMM downloads a website preview and renders it below the reply text", async () => {
+test("UMM downloads a website preview and renders it below the reply text", async () => {
 	const original = globalThis.fetch;
 	const downloads: string[] = [];
-	globalThis.fetch = (input, init) => {
+	globalThis.fetch = ((input, init) => {
 		const url = String(input);
 		if (url.includes("syndication"))
 			return Promise.resolve(
@@ -43,19 +43,19 @@ Deno.test("UMM downloads a website preview and renders it below the reply text",
 			);
 		}
 		throw new Error(`Unexpected URL: ${url}`);
-	};
+	}) as typeof fetch;
 	try {
 		const result = await downloadWithPostfetch(
 			`https://x.com/morganlinton/status/${id}`,
 		);
-		assertEquals(result?.type, "single");
+		expect(result?.type).toEqual("single");
 		if (result?.type !== "single")
 			throw new Error("Expected downloaded preview");
-		assertEquals(result.file.filename, `twitter_${id}_preview.jpg`);
-		assertEquals(result.file.data, Uint8Array.of(255, 216, 255, 217));
-		assertEquals(downloads, [preview]);
-		assertEquals(result.metadata?.linkPreviewCount, 1);
-		assertEquals(result.metadata?.parentPost?.mediaCount, 0);
+		expect(result.file.filename).toEqual(`twitter_${id}_preview.jpg`);
+		expect(result.file.data).toEqual(Uint8Array.of(255, 216, 255, 217));
+		expect(downloads).toEqual([preview]);
+		expect(result.metadata?.linkPreviewCount).toEqual(1);
+		expect(result.metadata?.parentPost?.mediaCount).toEqual(0);
 		const rich = buildRichMessage({
 			baseHtml: "Sender",
 			captionEnabled: true,
@@ -63,20 +63,17 @@ Deno.test("UMM downloads a website preview and renders it below the reply text",
 			metadata: result.metadata,
 			media: [{ kind: "image", media: "preview-file-id" }],
 		});
-		assertStringIncludes(
-			rich.html ?? "",
-			'Dive in and enjoy. https://t.co/site</p>\n<img src="tg://photo?id=media_0"/>',
-		);
-		assertEquals(rich.media?.length, 1);
+		expect(rich.html ?? "").toContain('Dive in and enjoy. https://t.co/site</p>\n<img src="tg://photo?id=media_0"/>');
+		expect(rich.media?.length).toEqual(1);
 	} finally {
 		globalThis.fetch = original;
 	}
 });
 
 for (const captionEnabled of [true, false]) {
-	Deno.test(`UMM separates previews from galleries and retains quote/comment ownership with captions ${captionEnabled}`, async () => {
+	test(`UMM separates previews from galleries and retains quote/comment ownership with captions ${captionEnabled}`, async () => {
 		const original = globalThis.fetch;
-		globalThis.fetch = (input, init) => {
+		globalThis.fetch = ((input, init) => {
 			const url = String(input);
 			if (url.includes("syndication"))
 				return Promise.resolve(
@@ -117,7 +114,7 @@ for (const captionEnabled of [true, false]) {
 					),
 				);
 			throw new Error(`Unexpected URL: ${url}`);
-		};
+		}) as typeof fetch;
 		try {
 			const result = await downloadWithPostfetch(
 				`https://x.com/example/status/${id}`,
@@ -125,19 +122,16 @@ for (const captionEnabled of [true, false]) {
 			);
 			if (result?.type !== "multiple")
 				throw new Error("Expected attachments and previews");
-			assertEquals(
-				result.files.map((file) => file.filename),
-				[
+			expect(result.files.map((file) => file.filename)).toEqual([
 					`twitter_${id}_1.jpg`,
 					`twitter_${id}_2.jpg`,
 					"twitter_90_preview.jpg",
 					`twitter_${id}_preview.jpg`,
 					"twitter_80_1.jpg",
-				],
-			);
-			assertEquals(result.metadata?.mediaCount, 3);
-			assertEquals(result.metadata?.linkPreviewCount, 1);
-			assertEquals(result.metadata?.quotedPost?.linkPreviewCount, 1);
+				]);
+			expect(result.metadata?.mediaCount).toEqual(3);
+			expect(result.metadata?.linkPreviewCount).toEqual(1);
+			expect(result.metadata?.quotedPost?.linkPreviewCount).toEqual(1);
 			// File-id reuse follows the same order as fresh uploads and rendered blocks.
 			const data = {
 				baseHtml: "Sender",
@@ -151,27 +145,18 @@ for (const captionEnabled of [true, false]) {
 			};
 			const rich = buildRichMessage(data);
 			const html = rich.html ?? "";
-			assertStringIncludes(
-				html,
-				'<tg-slideshow><img src="tg://photo?id=media_0"/><img src="tg://photo?id=media_1"/></tg-slideshow>',
-			);
-			assertEquals(
-				[...html.matchAll(/id=media_(\d+)/g)].map((match) => match[1]),
-				["0", "1", "2", "3", "4"],
-			);
-			assertEquals((html.match(/<tg-slideshow>/g) ?? []).length, 1);
+			expect(html).toContain('<tg-slideshow><img src="tg://photo?id=media_0"/><img src="tg://photo?id=media_1"/></tg-slideshow>');
+			expect([...html.matchAll(/id=media_(\d+)/g)].map((match) => match[1])).toEqual(["0", "1", "2", "3", "4"]);
+			expect((html.match(/<tg-slideshow>/g) ?? []).length).toEqual(1);
 			if (captionEnabled)
-				assertStringIncludes(
-					html,
-					'</blockquote>\n<img src="tg://photo?id=media_3"/>',
-				);
-			assertEquals(html.includes("Root"), captionEnabled);
+				expect(html).toContain('</blockquote>\n<img src="tg://photo?id=media_3"/>');
+			expect(html.includes("Root")).toEqual(captionEnabled);
 			const withoutComments = buildRichMessage(
 				selectRichMessageComments(data, 0),
 			);
-			assertEquals(withoutComments.media?.length, 4);
-			assertStringIncludes(withoutComments.html ?? "", "id=media_3");
-			assertEquals(withoutComments.html?.includes("Comment"), false);
+			expect(withoutComments.media?.length).toEqual(4);
+			expect(withoutComments.html ?? "").toContain("id=media_3");
+			expect(withoutComments.html?.includes("Comment")).toEqual(false);
 		} finally {
 			globalThis.fetch = original;
 		}

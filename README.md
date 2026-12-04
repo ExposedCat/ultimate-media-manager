@@ -58,21 +58,20 @@ supported, because Telegram cannot turn a photo or video post into a rich messag
 SigNoz dashboard SQL for usage, unique users, unique downloads, and all-time
 bucket statistics is documented in [telemetry/README.md](telemetry/README.md).
 
-- Install Deno 2
+- Install Bun 1.4+
+- Install dependencies with `bun install`
 - Copy `.env.example` to `.env` and configure the bot token, cache chat ID, and MongoDB connection
 - Install `ffmpeg` for Postfetch MP4 normalization outside the app container
-- Start the bot with `deno task start`
-- Run checks with `deno task check`
-- Format and apply lint fixes with `deno task format`
-- Check formatting, lint, and types with `deno task verify`
-- Run tests with `deno task test`
-- Runtime tasks load local variables from `.env` via Deno's `--env-file`
+- Start the bot with `bun run start`
+- Type-check with `bun check`
+- Run tests with `bun test`
+- Bun automatically loads local variables from `.env`
 
 ### Local development
 
-Set `WARP_PROXY=socks5://127.0.0.1:1080` in `.env`, then `deno task dev:local` starts
+Set `WARP_PROXY=http://127.0.0.1:8080` in `.env`, then `bun run dev:local` starts
 the WARP sidecar and the bot together (and stops the sidecar on exit). Or run the
-pieces yourself with `deno task warp` + `deno task dev`, or the full container setup
+pieces yourself with `bun run warp` + `bun run dev`, or the full container setup
 with `docker compose up`.
 
 ### Media resolution
@@ -84,8 +83,8 @@ with `docker compose up`.
 - Postfetch 0.13.9 and newer fall back to public pages and Reddit Atom feeds when both OAuth post lookups return 403. They retain original media, video audio, body text, and preview ownership where the public source supplies them, with one bounded RSS rate-limit retry. Blocked or incomplete public sources still report failure.
 - Open `/settings` to change settings using rich-message buttons. Each setting has an **Enabled** button in green or a **Disabled** button in red beside its label; tap it to toggle and refresh the message in place. Settings apply to the current group or your private chat. Admin-only settings still require the bot admin.
 - Photo/video slideshows with a soundtrack are sent as one video by default, with a minimum of one second per item. Actual time per item is the larger of the selected minimum and audio length divided by slide count, so the whole track plays. Shorter audio loops when needed. The slideshow status button turns conversion off or back on at a one-second minimum; the **1s–10s** button rows appear directly below the toggle only while conversion is enabled and select a minimum. Existing `/set_sld_on`, `/set_sld_off`, and `/set_sld_0`–`/set_sld_10` commands still work. Existing chats inherit the default automatically. Cached media is kept separately for each selected minimum.
-- Soundtrack conversion is shared by every platform and includes a single photo with audio. Each Postfetch resolver must supply the visuals followed by an audio item. Instagram soundtrack extraction and selected-segment playback are implemented in the sibling Postfetch checkout; test them with `deno task test:postfetch` until a core release includes them. Public Instagram responses can omit the soundtrack and require login for the richer lookup, leaving only the photo available.
-- `WARP_PROXY` configures the Cloudflare WARP SOCKS5 proxy provided by the `warp/` sidecar. Leave it empty to fetch directly.
+- Soundtrack conversion is shared by every platform and includes a single photo with audio. Each Postfetch resolver must supply the visuals followed by an audio item. Instagram soundtrack extraction and selected-segment playback are implemented in the sibling Postfetch checkout; test them with `bun run test:postfetch` until a core release includes them. Public Instagram responses can omit the soundtrack and require login for the richer lookup, leaving only the photo available.
+- `WARP_PROXY` configures the Cloudflare WARP HTTP proxy provided by the `warp/` sidecar. Leave it empty to fetch directly.
 - YouTube bot checks on the WARP route trigger one direct retry, including Spotify tracks matched through YouTube. Resolution and media downloads use the same route. If the direct attempt is also blocked, the bot explains the YouTube bot check.
 - Reddit authentication or post-lookup 403 errors on WARP also trigger one direct retry of resolution and media download. This lets Postfetch use Reddit's public page or Atom feed when the shared WARP exit is denied. Missing posts and unrelated download failures do not trigger this retry.
 - `WARP_ROTATE_MINUTES` controls sidecar account rotation (`compose.yml` defaults to `30`; `0` disables rotation).
@@ -117,9 +116,9 @@ errors stop delivery attempts because Telegram may already have sent the message
 Cached media is downloaded again only when Telegram explicitly rejects its file ID.
 
 X and Reddit comments are supported by Postfetch 0.12.0 and newer. To test both working
-copies before a future release, run `deno task test:postfetch` (or
+copies before a future release, run `bun run test:postfetch` (or
 `bash scripts/test-local-postfetch.sh /path/to/postfetch`). The local test command
-uses a temporary import configuration and test credentials.
+temporarily links the sibling checkout and uses test credentials.
 
 ### Post languages
 
@@ -152,20 +151,20 @@ selection immediately or reload X. Stash sends queued selections in order
 and lists your chats by the number of successful shares, with alphabetical ties.
 
 Chat choices come from the bot's MongoDB chat records and current Telegram
-membership and posting permissions. Stash preloads and briefly caches chat choices
-for each account and checks the destination again when you send. Your private
+membership and posting permissions. Stash caches chat choices per account until
+you reload them from the pill and checks the destination again when you send. Your private
 chat with the bot appears after you have messaged it. For groups where the bot
 cannot check membership, grant it administrator access to enable reliable lookup.
 
 ### Build and install
 
-Use Node.js 24 to build the WXT extension locally.
+Use Bun to build the WXT extension locally.
 
 ```sh
 cd extension
-npm ci
-npm run check
-npm run zip
+bun install --frozen-lockfile
+bun run check
+bun run zip
 ```
 
 Open the [Stash account page](https://ummr.mercat-pumpkinseed.ts.net/) to install

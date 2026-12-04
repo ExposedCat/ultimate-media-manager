@@ -7,13 +7,21 @@ mkdir -p "$state_dir"
 cd "$state_dir"
 rotate_minutes="${WARP_ROTATE_MINUTES:-0}"
 
+append_proxies() {
+	file="$1"
+	grep -q '^\[Socks5\]' "$file" ||
+		printf '\n[Socks5]\nBindAddress = 0.0.0.0:1080\n' >>"$file"
+	grep -q '^\[http\]' "$file" ||
+		printf '\n[http]\nBindAddress = 0.0.0.0:8080\n' >>"$file"
+}
+
 roll() {
 	next="$(mktemp -d ./next.XXXXXX)" || return 1
 	if (
 		cd "$next" &&
 			wgcf register --accept-tos &&
 			wgcf generate &&
-			printf '\n[Socks5]\nBindAddress = 0.0.0.0:1080\n' >>wgcf-profile.conf
+			append_proxies wgcf-profile.conf
 	); then
 		mv "$next/wgcf-account.toml" "$next/wgcf-profile.conf" . || {
 			rm -rf "$next"
@@ -34,6 +42,8 @@ if [ ! -s wgcf-account.toml ] || [ ! -s wgcf-profile.conf ]; then
 		retry_seconds="$((retry_seconds * 2))"
 		[ "$retry_seconds" -le 60 ] || retry_seconds=60
 	done
+else
+	append_proxies wgcf-profile.conf
 fi
 if [ "$rotate_minutes" -le 0 ]; then
 	exec wireproxy --config wgcf-profile.conf

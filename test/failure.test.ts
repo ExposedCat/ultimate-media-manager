@@ -1,4 +1,4 @@
-import { assertEquals } from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 
 import {
 	classifyMediaSendFailure,
@@ -7,7 +7,7 @@ import {
 	isYoutubeBotCheck,
 } from "../src/services/failure.ts";
 
-Deno.test("only explicit stale file-ID rejections allow a fresh upload", () => {
+test("only explicit stale file-ID rejections allow a fresh upload", () => {
 	for (const description of [
 		"Bad Request: wrong file identifier/HTTP URL specified",
 		"Bad Request: wrong remote file identifier specified",
@@ -15,8 +15,8 @@ Deno.test("only explicit stale file-ID rejections allow a fresh upload", () => {
 		"Bad Request: FILE_ID_INVALID",
 		"Bad Request: invalid file id",
 	]) {
-		assertEquals(isCachedMediaInvalid({ error_code: 400, description }), true);
-		assertEquals(isCachedMediaInvalid({ error_code: 504, description }), false);
+		expect(isCachedMediaInvalid({ error_code: 400, description })).toEqual(true);
+		expect(isCachedMediaInvalid({ error_code: 504, description })).toEqual(false);
 	}
 	for (const description of [
 		"Gateway Timeout",
@@ -24,24 +24,18 @@ Deno.test("only explicit stale file-ID rejections allow a fresh upload", () => {
 		"Bad Request: can't parse entities",
 		"Bad Request: VIDEO_FILE_INVALID",
 	]) {
-		assertEquals(isCachedMediaInvalid({ error_code: 400, description }), false);
+		expect(isCachedMediaInvalid({ error_code: 400, description })).toEqual(false);
 	}
-	assertEquals(
-		isCachedMediaInvalid(new Error("Network request failed")),
-		false,
-	);
+	expect(isCachedMediaInvalid(new Error("Network request failed"))).toEqual(false);
 });
 
-Deno.test("identifies YouTube bot checks without treating other login failures as bot checks", () => {
+test("identifies YouTube bot checks without treating other login failures as bot checks", () => {
 	for (const apostrophe of ["'", "’"]) {
-		assertEquals(
-			isYoutubeBotCheck(
+		expect(isYoutubeBotCheck(
 				new Error(
 					`YouTube resolution failed: Sign in to confirm you${apostrophe}re not a bot`,
 				),
-			),
-			true,
-		);
+			)).toEqual(true);
 	}
 	for (const message of [
 		"YouTube resolution failed: This video is not available",
@@ -49,64 +43,46 @@ Deno.test("identifies YouTube bot checks without treating other login failures a
 		"Sign in to confirm you’re not a bot",
 		"Post requires login to open",
 	]) {
-		assertEquals(isYoutubeBotCheck(new Error(message)), false, message);
+		expect(isYoutubeBotCheck(new Error(message))).toEqual(false);
 	}
 });
 
-Deno.test("classifies Telegram's 413 response as a large file", () => {
-	assertEquals(
-		classifyMediaSendFailure({
+test("classifies Telegram's 413 response as a large file", () => {
+	expect(classifyMediaSendFailure({
 			error_code: 413,
 			description: "Request Entity Too Large",
-		}),
-		{ code: "413", reason: "fileTooLarge" },
-	);
+		})).toEqual({ code: "413", reason: "fileTooLarge" });
 });
 
-Deno.test("classifies Telegram's alternate large-file description", () => {
-	assertEquals(
-		classifyMediaSendFailure({
+test("classifies Telegram's alternate large-file description", () => {
+	expect(classifyMediaSendFailure({
 			error_code: 400,
 			description: "Bad Request: file is too big",
-		}),
-		{ code: "400", reason: "fileTooLarge" },
-	);
+		})).toEqual({ code: "400", reason: "fileTooLarge" });
 });
 
-Deno.test("classifies common friendly media-send failures", () => {
-	assertEquals(
-		classifyMediaSendFailure({
+test("classifies common friendly media-send failures", () => {
+	expect(classifyMediaSendFailure({
 			error_code: 400,
 			description: "Bad Request: VIDEO_CONTENT_TYPE_INVALID",
-		}),
-		{ code: "400", reason: "unsupportedMedia" },
-	);
-	assertEquals(
-		classifyMediaSendFailure({
+		})).toEqual({ code: "400", reason: "unsupportedMedia" });
+	expect(classifyMediaSendFailure({
 			error_code: 429,
 			description: "Too Many Requests: retry after 5",
-		}),
-		{ code: "429", reason: "rateLimited" },
-	);
+		})).toEqual({ code: "429", reason: "rateLimited" });
 });
 
-Deno.test("unknown failures retain only their code", () => {
-	assertEquals(
-		classifyMediaSendFailure({
+test("unknown failures retain only their code", () => {
+	expect(classifyMediaSendFailure({
 			error_code: 400,
 			description: "Bad Request: sensitive implementation detail",
-		}),
-		{ code: "400", reason: "unknown" },
-	);
+		})).toEqual({ code: "400", reason: "unknown" });
 });
 
-Deno.test("extracts HTTP codes from download error messages", () => {
-	assertEquals(
-		getFailureCode("Postfetch failed: HTTP Error 403: Forbidden"),
-		"403",
-	);
-	assertEquals(getFailureCode("Reddit post failed: 403"), "403");
-	assertEquals(getFailureCode(new Error("Reddit auth failed: 429")), "429");
-	assertEquals(getFailureCode("download failed: 503"), "503");
-	assertEquals(getFailureCode(new Error("resolver exploded")), "unknown");
+test("extracts HTTP codes from download error messages", () => {
+	expect(getFailureCode("Postfetch failed: HTTP Error 403: Forbidden")).toEqual("403");
+	expect(getFailureCode("Reddit post failed: 403")).toEqual("403");
+	expect(getFailureCode(new Error("Reddit auth failed: 429"))).toEqual("429");
+	expect(getFailureCode("download failed: 503")).toEqual("503");
+	expect(getFailureCode(new Error("resolver exploded"))).toEqual("unknown");
 });

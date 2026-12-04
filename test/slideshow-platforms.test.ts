@@ -1,58 +1,72 @@
-import { assert, assertEquals } from "jsr:@std/assert@^1";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import type { Platform, PostfetchResult } from "@postfetch/core";
 import { APP_ENV } from "../src/config/env.ts";
 import { downloadPostfetchItems } from "../src/services/postfetch.ts";
 
-const encoders = await new Deno.Command(APP_ENV.FFMPEG_PATH, {
-	args: ["-hide_banner", "-encoders"],
-	stdout: "piped",
-	stderr: "null",
-})
-	.output()
-	.catch(() => null);
-const hasEncoder =
-	encoders?.success &&
-	new TextDecoder().decode(encoders.stdout).includes("libx264");
-
-Deno.test({
-	name: "every platform uses the shared photo + soundtrack conversion and off setting",
-	ignore: !hasEncoder,
-}, async () => {
-	const directory = await Deno.makeTempDir({
-		prefix: "umm-platform-slideshow-",
-	});
-	const originalFetch = globalThis.fetch;
+const encoders = (() => {
 	try {
-		for (const [name, args] of [
-			[
-				"photo.png",
-				["-f", "lavfi", "-i", "color=red:s=160x120", "-frames:v", "1"],
-			],
-			["sound.wav", ["-f", "lavfi", "-i", "sine=frequency=440:duration=0.2"]],
-		] as const) {
-			const generated = await new Deno.Command(APP_ENV.FFMPEG_PATH, {
-				args: [
-					"-nostdin",
-					"-hide_banner",
-					"-loglevel",
-					"error",
-					"-y",
-					...args,
-					`${directory}/${name}`,
+		return Bun.spawnSync([APP_ENV.FFMPEG_PATH, "-hide_banner", "-encoders"], {
+			stdout: "pipe",
+			stderr: "ignore",
+		});
+	} catch {
+		return null;
+	}
+})();
+const hasEncoder = Boolean(
+	encoders?.success && encoders.stdout.toString().includes("libx264"),
+);
+
+test.skipIf(!hasEncoder)(
+	"every platform uses the shared photo + soundtrack conversion and off setting",
+	async () => {
+		const directory = await mkdtemp(join(tmpdir(), "umm-platform-slideshow-"));
+		const originalFetch = globalThis.fetch;
+		try {
+			for (const [name, args] of [
+				[
+					"photo.png",
+					["-f", "lavfi", "-i", "color=red:s=160x120", "-frames:v", "1"],
 				],
-				stdout: "null",
-				stderr: "piped",
-			}).output();
-			assert(generated.success, new TextDecoder().decode(generated.stderr));
-		}
-		const photo = await Deno.readFile(`${directory}/photo.png`);
-		const sound = await Deno.readFile(`${directory}/sound.wav`);
-		globalThis.fetch = (input, init) => {
+				[
+					"sound.wav",
+					["-f", "lavfi", "-i", "sine=frequency=440:duration=0.2"],
+				],
+			] as const) {
+				const generated = Bun.spawnSync(
+					[
+						APP_ENV.FFMPEG_PATH,
+						"-nostdin",
+						"-hide_banner",
+						"-loglevel",
+						"error",
+						"-y",
+						...args,
+						`${directory}/${name}`,
+					],
+					{
+						stdout: "ignore",
+						stderr: "pipe",
+					},
+				);
+				assert(generated.success, generated.stderr.toString());
+			}
+			const photo = new Uint8Array(
+				await Bun.file(`${directory}/photo.png`).arrayBuffer(),
+			);
+			const sound = new Uint8Array(
+				await Bun.file(`${directory}/sound.wav`).arrayBuffer(),
+			);
+		globalThis.fetch = ((input, init) => {
 			if (String(input).startsWith("blob:")) return originalFetch(input, init);
-			assertEquals(new Headers(init?.headers).get("x-fixture"), "soundtrack");
+			expect(new Headers(init?.headers).get("x-fixture")).toEqual("soundtrack");
 			const bytes = String(input).endsWith("photo.png") ? photo : sound;
 			return Promise.resolve(new Response(new Uint8Array(bytes).buffer));
-		};
+		}) as typeof fetch;
 		const platforms: Platform[] = [
 			"instagram",
 			"tiktok",
@@ -83,14 +97,15 @@ Deno.test({
 				items,
 			} as PostfetchResult;
 			const files = await downloadPostfetchItems(result);
-			assertEquals(files.length, 1, platform);
-			assertEquals(files[0].mediaKind, "video", platform);
-			assertEquals(files[0].contentType, "video/mp4");
+			expect(files.length).toEqual(1);
+			expect(files[0].mediaKind).toEqual("video");
+			expect(files[0].contentType).toEqual("video/mp4");
 			assert((files[0].duration ?? 0) >= 1);
 			assert(files[0].thumbnail?.length);
-			await Deno.writeFile(`${directory}/result.mp4`, files[0].data);
-			const probe = await new Deno.Command("ffprobe", {
-				args: [
+			await Bun.write(`${directory}/result.mp4`, files[0].data);
+			const probe = Bun.spawnSync(
+				[
+					"ffprobe",
 					"-v",
 					"error",
 					"-show_entries",
@@ -99,36 +114,28 @@ Deno.test({
 					"json",
 					`${directory}/result.mp4`,
 				],
-				stdout: "piped",
-				stderr: "piped",
-			}).output();
-			assert(probe.success, new TextDecoder().decode(probe.stderr));
-			assertEquals(
-				JSON.parse(new TextDecoder().decode(probe.stdout)).streams.map(
-					(stream: { codec_type: string }) => stream.codec_type,
-				),
-				["video", "audio"],
-				platform,
+				{
+					stdout: "pipe",
+					stderr: "pipe",
+				},
 			);
+			assert(probe.success, probe.stderr.toString());
+			expect(JSON.parse(probe.stdout.toString()).streams.map(
+					(stream: { codec_type: string }) => stream.codec_type,
+				)).toEqual(["video", "audio"]);
 			const disabled = await downloadPostfetchItems(result, {
 				slideshowDelay: 0,
 			});
-			assertEquals(
-				disabled.map((file) => file.mediaKind),
-				["image", "audio"],
-			);
-			assertEquals(disabled[0].data, photo);
+			expect(disabled.map((file) => file.mediaKind)).toEqual(["image", "audio"]);
+			expect(disabled[0].data).toEqual(photo);
 			const plain = await downloadPostfetchItems({
 				...result,
 				items: [items[0]],
 			});
-			assertEquals(
-				plain.map((file) => file.mediaKind),
-				["image"],
-			);
+			expect(plain.map((file) => file.mediaKind)).toEqual(["image"]);
 		}
 	} finally {
 		globalThis.fetch = originalFetch;
-		await Deno.remove(directory, { recursive: true });
+		await rm(directory, { recursive: true, force: true });
 	}
-});
+}, 30_000);

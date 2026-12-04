@@ -1,8 +1,4 @@
-import {
-	assertEquals,
-	assertInstanceOf,
-	assertStringIncludes,
-} from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 import { InputFile } from "grammy";
 import type { InputRichMessage } from "grammy/types";
 
@@ -43,7 +39,7 @@ function captionI18n() {
 	};
 }
 
-Deno.test("uncertain cached delivery stops without downloading or resending media", async () => {
+test("uncertain cached delivery stops without downloading or resending media", async () => {
 	for (const guest of [false, true]) {
 		for (const error of [
 			{ error_code: 504, description: "Gateway Timeout" },
@@ -56,10 +52,10 @@ Deno.test("uncertain cached delivery stops without downloading or resending medi
 			let sends = 0;
 			let downloads = 0;
 			const originalFetch = globalThis.fetch;
-			globalThis.fetch = () => {
+			globalThis.fetch = (() => {
 				downloads++;
 				throw new Error("Unexpected download after uncertain delivery");
-			};
+			}) as unknown as typeof fetch;
 			try {
 				const sent = await downloadMatchedUrl(
 					testContext({
@@ -82,10 +78,10 @@ Deno.test("uncertain cached delivery stops without downloading or resending medi
 					url,
 					twitterMatch,
 				);
-				assertEquals(sent, false);
-				assertEquals(sends, 1);
-				assertEquals(downloads, 0);
-				assertEquals(getCachedMedia(url), cached);
+				expect(sent).toEqual(false);
+				expect(sends).toEqual(1);
+				expect(downloads).toEqual(0);
+				expect(getCachedMedia(url)).toEqual(cached);
 			} finally {
 				globalThis.fetch = originalFetch;
 				deleteCachedMedia(url);
@@ -94,7 +90,7 @@ Deno.test("uncertain cached delivery stops without downloading or resending medi
 	}
 });
 
-Deno.test("TikTok profiles are skipped before reacting or sending cached media", async () => {
+test("TikTok profiles are skipped before reacting or sending cached media", async () => {
 	const url = "http://www.tiktok.com/@best.location.agency";
 	const calls: string[] = [];
 	setCachedMedia(url, { kind: "video", fileId: "profile-cache" });
@@ -110,14 +106,14 @@ Deno.test("TikTok profiles are skipped before reacting or sending cached media",
 			}),
 			url,
 		);
-		assertEquals(sent, false);
-		assertEquals(calls, []);
+		expect(sent).toEqual(false);
+		expect(calls).toEqual([]);
 	} finally {
 		deleteCachedMedia(url);
 	}
 });
 
-Deno.test("rich download retries cached media without a rejected caption", async () => {
+test("rich download retries cached media without a rejected caption", async () => {
 	const url = "https://x.com/example/status/caption-fallback";
 	setCachedMedia(url, {
 		kind: "image",
@@ -145,16 +141,16 @@ Deno.test("rich download retries cached media without a rejected caption", async
 			twitterMatch,
 		);
 
-		assertEquals(sent, true);
-		assertEquals(richMessages.length, 2);
-		assertEquals(richMessages[0].html?.includes("Post caption"), true);
-		assertEquals(richMessages[1].html?.includes("Post caption"), false);
+		expect(sent).toEqual(true);
+		expect(richMessages.length).toEqual(2);
+		expect(richMessages[0].html?.includes("Post caption")).toEqual(true);
+		expect(richMessages[1].html?.includes("Post caption")).toEqual(false);
 	} finally {
 		deleteCachedMedia(url);
 	}
 });
 
-Deno.test("X attribution counts only main-post media for fresh and cached downloads", async () => {
+test("X attribution counts only main-post media for fresh and cached downloads", async () => {
 	for (const [mediaCount, firstKind, label] of [
 		[0, "video", "post"],
 		[1, "video", "video"],
@@ -183,11 +179,8 @@ Deno.test("X attribution counts only main-post media for fresh and cached downlo
 				},
 			})),
 		};
-		assertEquals(
-			responseMediaKind("twitter", freshMedia),
-			label === "post" ? null : label === "slider" ? "images" : label,
-		);
-		assertEquals(responseMediaKind("instagram", freshMedia), "images");
+		expect(responseMediaKind("twitter", freshMedia)).toEqual(label === "post" ? null : label === "slider" ? "images" : label);
+		expect(responseMediaKind("instagram", freshMedia)).toEqual("images");
 		setCachedMedia(url, {
 			kind: "images",
 			metadata,
@@ -206,17 +199,17 @@ Deno.test("X attribution counts only main-post media for fresh and cached downlo
 				url,
 				twitterMatch,
 			);
-			assertEquals(messages.length, 1);
-			assertStringIncludes(messages[0].html ?? "", `shared this ${label}`);
-			assertStringIncludes(messages[0].html ?? "", "Quoted post");
-			assertEquals(messages[0].media?.length, 3);
+			expect(messages.length).toEqual(1);
+			expect(messages[0].html ?? "").toContain(`shared this ${label}`);
+			expect(messages[0].html ?? "").toContain("Quoted post");
+			expect(messages[0].media?.length).toEqual(3);
 		} finally {
 			deleteCachedMedia(url);
 		}
 	}
 });
 
-Deno.test("video uses a rich message with caption fallback", async () => {
+test("video uses a rich message with caption fallback", async () => {
 	const url = "https://x.com/example/status/rich-video";
 	setCachedMedia(url, {
 		kind: "video",
@@ -252,22 +245,22 @@ Deno.test("video uses a rich message with caption fallback", async () => {
 			twitterMatch,
 		);
 
-		assertEquals(sent, true);
-		assertEquals(richMessages.length, 2);
-		assertEquals(richMessages[0].media?.[0].media, {
+		expect(sent).toEqual(true);
+		expect(richMessages.length).toEqual(2);
+		expect(richMessages[0].media?.[0].media).toEqual({
 			type: "video",
 			media: "cached-video",
 			supports_streaming: true,
 		});
-		assertStringIncludes(richMessages[0].html ?? "", "Post caption");
-		assertStringIncludes(richMessages[1].html ?? "", "Test shared this video");
-		assertEquals(richMessages[1].html?.includes("Post caption"), false);
+		expect(richMessages[0].html ?? "").toContain("Post caption");
+		expect(richMessages[1].html ?? "").toContain("Test shared this video");
+		expect(richMessages[1].html?.includes("Post caption")).toEqual(false);
 	} finally {
 		deleteCachedMedia(url);
 	}
 });
 
-Deno.test("download sends a video album as a rich slideshow", async () => {
+test("download sends a video album as a rich slideshow", async () => {
 	const url = "https://x.com/example/status/rich-video-album";
 	setCachedMedia(url, {
 		kind: "images",
@@ -291,19 +284,16 @@ Deno.test("download sends a video album as a rich slideshow", async () => {
 			twitterMatch,
 		);
 
-		assertEquals(sent, true);
-		assertEquals(richMessages.length, 1);
-		assertStringIncludes(richMessages[0].html ?? "", "<tg-slideshow>");
-		assertStringIncludes(
-			richMessages[0].html ?? "",
-			'<video src="tg://video?id=media_1"/>',
-		);
+		expect(sent).toEqual(true);
+		expect(richMessages.length).toEqual(1);
+		expect(richMessages[0].html ?? "").toContain("<tg-slideshow>");
+		expect(richMessages[0].html ?? "").toContain('<video src="tg://video?id=media_1"/>');
 	} finally {
 		deleteCachedMedia(url);
 	}
 });
 
-Deno.test("guest download keeps a cached video album in a rich slideshow", async () => {
+test("guest download keeps a cached video album in a rich slideshow", async () => {
 	const url = "https://x.com/example/status/guest-video-album";
 	setCachedMedia(url, {
 		kind: "images",
@@ -327,24 +317,21 @@ Deno.test("guest download keeps a cached video album in a rich slideshow", async
 			twitterMatch,
 		);
 
-		assertEquals(sent, true);
-		assertEquals(guestResults.length, 1);
+		expect(sent).toEqual(true);
+		expect(guestResults.length).toEqual(1);
 		const input = guestResults[0].input_message_content as Record<
 			string,
 			unknown
 		>;
 		const richMessage = input.rich_message as { html?: string };
-		assertStringIncludes(richMessage.html ?? "", "<tg-slideshow>");
-		assertStringIncludes(
-			richMessage.html ?? "",
-			'<video src="tg://video?id=media_1"/>',
-		);
+		expect(richMessage.html ?? "").toContain("<tg-slideshow>");
+		expect(richMessage.html ?? "").toContain('<video src="tg://video?id=media_1"/>');
 	} finally {
 		deleteCachedMedia(url);
 	}
 });
 
-Deno.test("guest download sends a standalone cached video in a rich message", async () => {
+test("guest download sends a standalone cached video in a rich message", async () => {
 	const url = "https://x.com/example/status/guest-video";
 	setCachedMedia(url, {
 		kind: "video",
@@ -366,26 +353,23 @@ Deno.test("guest download sends a standalone cached video in a rich message", as
 			twitterMatch,
 		);
 
-		assertEquals(sent, true);
-		assertEquals(guestResults.length, 1);
-		assertEquals(guestResults[0].type, "article");
+		expect(sent).toEqual(true);
+		expect(guestResults.length).toEqual(1);
+		expect(guestResults[0].type).toEqual("article");
 		const input = guestResults[0].input_message_content as Record<
 			string,
 			unknown
 		>;
 		const richMessage = input.rich_message as { html?: string };
-		assertStringIncludes(richMessage.html ?? "", "Video caption");
-		assertStringIncludes(richMessage.html ?? "", "Test shared this video");
-		assertStringIncludes(
-			richMessage.html ?? "",
-			'<video src="tg://video?id=media_0"/>',
-		);
+		expect(richMessage.html ?? "").toContain("Video caption");
+		expect(richMessage.html ?? "").toContain("Test shared this video");
+		expect(richMessage.html ?? "").toContain('<video src="tg://video?id=media_0"/>');
 	} finally {
 		deleteCachedMedia(url);
 	}
 });
 
-Deno.test("guest video caching uses a rich message upload", async () => {
+test("guest video caching uses a rich message upload", async () => {
 	const url = "https://x.com/example/status/fresh-guest-video";
 	const calls: string[] = [];
 	const bytes = new Uint8Array([1]);
@@ -397,14 +381,11 @@ Deno.test("guest video caching uses a rich message upload", async () => {
 					sendRichMessage(_chatId: number, message: InputRichMessage) {
 						calls.push("rich");
 						const video = message.media?.[0].media;
-						assertEquals(video?.type, "video");
+						expect(video?.type).toEqual("video");
 						if (video?.type === "video") {
-							assertInstanceOf(video.thumbnail, InputFile);
+							expect(video.thumbnail).toBeInstanceOf(InputFile);
 						}
-						assertStringIncludes(
-							message.html ?? "",
-							'<video src="tg://video?id=media_0"/>',
-						);
+						expect(message.html ?? "").toContain('<video src="tg://video?id=media_0"/>');
 						return {
 							rich_message: {
 								blocks: [{ type: "video", video: { file_id: "cached-video" } }],
@@ -426,8 +407,8 @@ Deno.test("guest video caching uses a rich message upload", async () => {
 			url,
 		);
 
-		assertEquals(calls, ["rich"]);
-		assertEquals(cached, {
+		expect(calls).toEqual(["rich"]);
+		expect(cached).toEqual({
 			kind: "video",
 			fileId: "cached-video",
 			metadata: { text: "Video caption" },
@@ -437,7 +418,7 @@ Deno.test("guest video caching uses a rich message upload", async () => {
 	}
 });
 
-Deno.test("cached X replies keep the comment wording in sender attribution", async () => {
+test("cached X replies keep the comment wording in sender attribution", async () => {
 	const url = "https://x.com/example/status/cached-comment";
 	setCachedMedia(url, {
 		kind: "image",
@@ -457,8 +438,8 @@ Deno.test("cached X replies keep the comment wording in sender attribution", asy
 			url,
 			twitterMatch,
 		);
-		assertEquals(sent, true);
-		assertStringIncludes(messages[0].html ?? "", "shared this image comment");
+		expect(sent).toEqual(true);
+		expect(messages[0].html ?? "").toContain("shared this image comment");
 	} finally {
 		deleteCachedMedia(url);
 	}

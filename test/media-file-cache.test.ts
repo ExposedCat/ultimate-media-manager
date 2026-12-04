@@ -1,4 +1,4 @@
-import { assertEquals } from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 
 import {
 	deleteCachedMedia,
@@ -7,7 +7,7 @@ import {
 	setCachedMedia,
 } from "../src/services/media-file-cache.ts";
 
-Deno.test("slideshow cache entries are isolated by delay and off mode", () => {
+test("slideshow cache entries are isolated by delay and off mode", () => {
 	const url = "https://www.tiktok.com/@test/photo/123/";
 	try {
 		for (const delay of [0, 1, 10]) {
@@ -18,23 +18,22 @@ Deno.test("slideshow cache entries are isolated by delay and off mode", () => {
 			);
 		}
 		for (const delay of [0, 1, 10]) {
-			assertEquals(getCachedMedia(url.slice(0, -1), delay), {
+			expect(getCachedMedia(url.slice(0, -1), delay)).toEqual({
 				kind: delay === 0 ? "image" : "video",
 				fileId: `delay-${delay}`,
 			});
 		}
-		assertEquals(getCachedMedia(url, 5), null);
+		expect(getCachedMedia(url, 5)).toEqual(null);
 		deleteCachedMedia(url, 1);
-		assertEquals(getCachedMedia(url, 1), null);
-		assertEquals(getCachedMedia(url, 10)?.kind, "video");
+		expect(getCachedMedia(url, 1)).toEqual(null);
+		expect(getCachedMedia(url, 10)?.kind).toEqual("video");
 	} finally {
 		for (const delay of [0, 1, 10]) deleteCachedMedia(url, delay);
 	}
 });
 
-Deno.test("extracts cached file IDs from a rich slideshow", () => {
-	assertEquals(
-		getCachedMediaFromRichMessage({
+test("extracts cached file IDs from a rich slideshow", () => {
+	expect(getCachedMediaFromRichMessage({
 			rich_message: {
 				blocks: [
 					{ type: "heading" },
@@ -50,20 +49,17 @@ Deno.test("extracts cached file IDs from a rich slideshow", () => {
 					},
 				],
 			},
-		}),
-		{
+		})).toEqual({
 			kind: "images",
 			items: [
 				{ kind: "image", fileId: "large" },
 				{ kind: "video", fileId: "video" },
 			],
-		},
-	);
+		});
 });
 
-Deno.test("preserves media order through nested quotations", () => {
-	assertEquals(
-		getCachedMediaFromRichMessage({
+test("preserves media order through nested quotations", () => {
+	expect(getCachedMediaFromRichMessage({
 			rich_message: {
 				blocks: [
 					{
@@ -83,30 +79,28 @@ Deno.test("preserves media order through nested quotations", () => {
 					},
 				],
 			},
-		}),
-		{
+		})).toEqual({
 			kind: "images",
 			items: [
 				{ kind: "image", fileId: "outer-photo" },
 				{ kind: "video", fileId: "quoted-video" },
 			],
-		},
-	);
+		});
 });
 
-Deno.test("cached captions are separate for each ordered language preference", () => {
+test("cached captions are separate for each ordered language preference", () => {
 	const url = "https://x.com/i/status/language-cache";
 	setCachedMedia(url, { kind: "image", fileId: "russian" }, 1, ["ru", "en"]);
 	setCachedMedia(url, { kind: "image", fileId: "english" }, 1, ["en", "ru"]);
-	assertEquals(getCachedMedia(url, 1, ["ru", "en"]), {
+	expect(getCachedMedia(url, 1, ["ru", "en"])).toEqual({
 		kind: "image",
 		fileId: "russian",
 	});
-	assertEquals(getCachedMedia(url, 1, ["en", "ru"]), {
+	expect(getCachedMedia(url, 1, ["en", "ru"])).toEqual({
 		kind: "image",
 		fileId: "english",
 	});
-	assertEquals(getCachedMedia(url, 1), null);
+	expect(getCachedMedia(url, 1)).toEqual(null);
 	deleteCachedMedia(url, 1, ["ru", "en"]);
 	deleteCachedMedia(url, 1, ["en", "ru"]);
 });

@@ -6,12 +6,16 @@ import { createStashHandler } from "../stash/server.ts";
 import { startBot } from "./bot.ts";
 import { connectToDb } from "./database.ts";
 import { APP_ENV } from "./env.ts";
-import { startHealthServer, stopHealthServer } from "./health.ts";
+import {
+	type HealthServer,
+	startHealthServer,
+	stopHealthServer,
+} from "./health.ts";
 
 function setupShutdown(
 	runner: RunnerHandle,
 	client: MongoClient,
-	healthServer: Deno.HttpServer,
+	healthServer: HealthServer,
 ) {
 	let isShuttingDown = false;
 
@@ -25,15 +29,15 @@ function setupShutdown(
 			await stopHealthServer(healthServer);
 			await runner.stop();
 			await client.close();
-			Deno.exit(0);
+			process.exit(0);
 		} catch (error) {
 			console.error("Error occurred while stopping the app:", error);
-			Deno.exit(1);
+			process.exit(1);
 		}
 	};
 
-	Deno.addSignalListener("SIGINT", () => void shutdown());
-	Deno.addSignalListener("SIGTERM", () => void shutdown());
+	process.on("SIGINT", () => void shutdown());
+	process.on("SIGTERM", () => void shutdown());
 }
 
 export async function startApp() {
@@ -41,7 +45,7 @@ export async function startApp() {
 		void APP_ENV;
 	} catch (error) {
 		console.error("Error occurred while loading environment:", error);
-		Deno.exit(1);
+		process.exit(1);
 	}
 
 	try {
@@ -58,14 +62,14 @@ export async function startApp() {
 			setupShutdown(runner, client, healthServer);
 			runner.task()?.catch((error) => {
 				console.error("Error occurred while running the bot:", error);
-				Deno.exit(3);
+				process.exit(3);
 			});
 		} catch (error) {
 			console.error("Error occurred while starting the bot:", error);
-			Deno.exit(3);
+			process.exit(3);
 		}
 	} catch (error) {
 		console.error("Error occurred while connecting to the database:", error);
-		Deno.exit(2);
+		process.exit(2);
 	}
 }

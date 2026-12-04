@@ -1,4 +1,8 @@
-import { assert, assertEquals } from "jsr:@std/assert@^1";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { APP_ENV } from "../src/config/env.ts";
 import { DEFAULT_SETTINGS } from "../src/services/chat.ts";
 import { downloadMediaForUrl } from "../src/services/download-media.ts";
@@ -6,32 +10,44 @@ import { buildDownloadResponse } from "../src/services/download-response.ts";
 import type { CustomContext } from "../src/types/context.ts";
 
 const url = "https://www.tiktok.com/@creator/photo/123456789";
-const encoders = await new Deno.Command(APP_ENV.FFMPEG_PATH, {
-	args: ["-hide_banner", "-encoders"],
-	stdout: "piped",
-	stderr: "null",
-})
-	.output()
-	.catch(() => null);
-const hasEncoder =
-	encoders?.success &&
-	new TextDecoder().decode(encoders.stdout).includes("libx264");
-
-Deno.test({
-	name: "published Postfetch builds upload-ready slideshow videos and respects chat delay/off",
-	ignore: !hasEncoder,
-}, async () => {
-	const directory = await Deno.makeTempDir({ prefix: "umm-slideshow-test-" });
-	const originalFetch = globalThis.fetch;
+const encoders = (() => {
 	try {
-		async function generate(args: string[]) {
-			const result = await new Deno.Command(APP_ENV.FFMPEG_PATH, {
-				args: ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", ...args],
-				stderr: "piped",
-				stdout: "null",
-			}).output();
-			assert(result.success, new TextDecoder().decode(result.stderr));
-		}
+		return Bun.spawnSync([APP_ENV.FFMPEG_PATH, "-hide_banner", "-encoders"], {
+			stdout: "pipe",
+			stderr: "ignore",
+		});
+	} catch {
+		return null;
+	}
+})();
+const hasEncoder = Boolean(
+	encoders?.success && encoders.stdout.toString().includes("libx264"),
+);
+
+test.skipIf(!hasEncoder)(
+	"published Postfetch builds upload-ready slideshow videos and respects chat delay/off",
+	async () => {
+		const directory = await mkdtemp(join(tmpdir(), "umm-slideshow-test-"));
+		const originalFetch = globalThis.fetch;
+		try {
+			function generate(args: string[]) {
+				const result = Bun.spawnSync(
+					[
+						APP_ENV.FFMPEG_PATH,
+						"-nostdin",
+						"-hide_banner",
+						"-loglevel",
+						"error",
+						"-y",
+						...args,
+					],
+					{
+						stderr: "pipe",
+						stdout: "ignore",
+					},
+				);
+				assert(result.success, result.stderr.toString());
+			}
 		await generate([
 			"-f",
 			"lavfi",
@@ -59,9 +75,9 @@ Deno.test({
 		]);
 		const files = new Map<string, Uint8Array>();
 		for (const name of ["red.png", "blue.png", "sound.wav"])
-			files.set(name, await Deno.readFile(`${directory}/${name}`));
+			files.set(name, new Uint8Array(await Bun.file(`${directory}/${name}`).arrayBuffer()));
 		let includeAudio = true;
-		globalThis.fetch = async (input, init) => {
+		globalThis.fetch = (async (input, init) => {
 			const requested = String(input);
 			if (requested.startsWith("blob:")) return originalFetch(input, init);
 			if (requested.includes("tiktok.com/@i/video/")) {
@@ -92,29 +108,26 @@ Deno.test({
 			}
 			const bytes = files.get(new URL(requested).pathname.slice(1));
 			assert(bytes, `unexpected request: ${requested}`);
-			assertEquals(new Headers(init?.headers).get("cookie"), "ttwid=test");
+			expect(new Headers(init?.headers).get("cookie")).toEqual("ttwid=test");
 			return new Response(
 				init?.method === "HEAD" ? null : new Uint8Array(bytes).buffer,
 				{ headers: { "content-length": String(bytes.length) } },
 			);
-		};
+		}) as typeof fetch;
 
 		const defaultResult = await downloadMediaForUrl(url);
-		assertEquals(defaultResult.error, undefined);
+		expect(defaultResult.error).toEqual(undefined);
 		assert(defaultResult.media?.kind === "video");
-		assertEquals(defaultResult.media.width, 720);
-		assertEquals(defaultResult.media.height, 1280);
+		expect(defaultResult.media.width).toEqual(720);
+		expect(defaultResult.media.height).toEqual(1280);
 		assert(
 			(defaultResult.media.duration ?? 0) >= 2 &&
 				(defaultResult.media.duration ?? 0) <= 3,
 		);
-		assertEquals(defaultResult.media.extension, "mp4");
-		assertEquals(defaultResult.media.metadata?.text, "Slideshow caption");
+		expect(defaultResult.media.extension).toEqual("mp4");
+		expect(defaultResult.media.metadata?.text).toEqual("Slideshow caption");
 		assert(defaultResult.media.bytes && defaultResult.media.bytes.length > 0);
-		assertEquals(
-			defaultResult.media.thumbnail?.slice(0, 2),
-			Uint8Array.of(0xff, 0xd8),
-		);
+		expect(defaultResult.media.thumbnail?.slice(0, 2)).toEqual(Uint8Array.of(0xff, 0xd8));
 
 		const ctx = {
 			objects: {
@@ -133,7 +146,7 @@ Deno.test({
 			(response.media.duration ?? 0) >= 6 &&
 				(response.media.duration ?? 0) <= 7,
 		);
-		assertEquals(response.media.metadata?.text, "Slideshow caption");
+		expect(response.media.metadata?.text).toEqual("Slideshow caption");
 
 		await generate([
 			"-f",
@@ -142,14 +155,18 @@ Deno.test({
 			"sine=frequency=440:duration=4.4",
 			`${directory}/long.wav`,
 		]);
-		files.set("sound.wav", await Deno.readFile(`${directory}/long.wav`));
+		files.set(
+			"sound.wav",
+			new Uint8Array(await Bun.file(`${directory}/long.wav`).arrayBuffer()),
+		);
 		const extended = await downloadMediaForUrl(url, { slideshowDelay: 1 });
 		assert(extended.media?.kind === "video");
 		assert(extended.media.bytes);
 		const extendedPath = `${directory}/extended.mp4`;
-		await Deno.writeFile(extendedPath, extended.media.bytes);
-		const probe = await new Deno.Command("ffprobe", {
-			args: [
+		await Bun.write(extendedPath, extended.media.bytes);
+		const probe = Bun.spawnSync(
+			[
+				"ffprobe",
 				"-v",
 				"error",
 				"-show_entries",
@@ -158,16 +175,17 @@ Deno.test({
 				"json",
 				extendedPath,
 			],
-			stdout: "piped",
-			stderr: "piped",
-		}).output();
-		assert(probe.success, new TextDecoder().decode(probe.stderr));
-		const streams = JSON.parse(new TextDecoder().decode(probe.stdout))
-			.streams as { codec_type: string; duration: string }[];
-		assertEquals(
-			streams.map((stream) => stream.codec_type),
-			["video", "audio"],
+			{
+				stdout: "pipe",
+				stderr: "pipe",
+			},
 		);
+		assert(probe.success, probe.stderr.toString());
+		const streams = JSON.parse(probe.stdout.toString()).streams as {
+			codec_type: string;
+			duration: string;
+		}[];
+		expect(streams.map((stream) => stream.codec_type)).toEqual(["video", "audio"]);
 		for (const stream of streams) {
 			assert(Number(stream.duration) >= 4.4);
 			assert(Number(stream.duration) < 4.5);
@@ -175,15 +193,17 @@ Deno.test({
 
 		const disabled = await downloadMediaForUrl(url, { slideshowDelay: 0 });
 		assert(disabled.media?.kind === "images");
-		assertEquals(disabled.media.files.length, 2);
-		assertEquals(disabled.media.files[0].media.data, files.get("red.png"));
+		expect(disabled.media.files.length).toEqual(2);
+		expect(disabled.media.files[0].media.data).toEqual(
+			files.get("red.png") as Uint8Array,
+		);
 
 		includeAudio = false;
 		const ordinaryAlbum = await downloadMediaForUrl(url);
 		assert(ordinaryAlbum.media?.kind === "images");
-		assertEquals(ordinaryAlbum.media.files.length, 2);
+		expect(ordinaryAlbum.media.files.length).toEqual(2);
 	} finally {
 		globalThis.fetch = originalFetch;
-		await Deno.remove(directory, { recursive: true });
+		await rm(directory, { recursive: true, force: true });
 	}
-});
+}, 30_000);

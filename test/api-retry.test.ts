@@ -1,12 +1,8 @@
-import {
-	assertEquals,
-	assertRejects,
-	assertStrictEquals,
-} from "jsr:@std/assert@^1";
+import { expect, test } from "bun:test";
 import { HttpError } from "grammy";
 import { telegramApiRetry } from "../src/config/api-retry.ts";
 
-Deno.test("Telegram server errors never repeat a possibly delivered rich message", async () => {
+test("Telegram server errors never repeat a possibly delivered rich message", async () => {
 	for (const code of [500, 502, 503, 504]) {
 		let attempts = 0;
 		const response = {
@@ -22,18 +18,18 @@ Deno.test("Telegram server errors never repeat a possibly delivered rich message
 			"sendRichMessage",
 			{ chat_id: 42, rich_message: { html: "video" } },
 		);
-		assertStrictEquals(result, response);
-		assertEquals(attempts, 1);
+		expect(result).toBe(response);
+		expect(attempts).toEqual(1);
 	}
 });
 
-Deno.test("Telegram network errors never repeat a possibly delivered rich message", async () => {
+test("Telegram network errors never repeat a possibly delivered rich message", async () => {
 	let attempts = 0;
 	const error = new HttpError(
 		"Connection closed after upload",
 		new Error("reset"),
 	);
-	const caught = await assertRejects(() =>
+	await expect(
 		telegramApiRetry()(
 			async () => {
 				attempts++;
@@ -42,12 +38,11 @@ Deno.test("Telegram network errors never repeat a possibly delivered rich messag
 			"sendRichMessage",
 			{ chat_id: 42, rich_message: { html: "video" } },
 		),
-	);
-	assertStrictEquals(caught, error);
-	assertEquals(attempts, 1);
+	).rejects.toBe(error);
+	expect(attempts).toEqual(1);
 });
 
-Deno.test("Telegram rate-limit rejections still retry with a bounded attempt count", async () => {
+test("Telegram rate-limit rejections still retry with a bounded attempt count", async () => {
 	let attempts = 0;
 	const response = {
 		ok: false as const,
@@ -63,6 +58,6 @@ Deno.test("Telegram rate-limit rejections still retry with a bounded attempt cou
 		"sendRichMessage",
 		{ chat_id: 42, rich_message: { html: "video" } },
 	);
-	assertStrictEquals(result, response);
-	assertEquals(attempts, 6);
+	expect(result).toBe(response);
+	expect(attempts).toEqual(6);
 });
