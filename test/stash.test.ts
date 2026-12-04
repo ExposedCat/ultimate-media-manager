@@ -73,6 +73,14 @@ Deno.test("Stash coalesces chat discovery per account and checks current access 
 	);
 	await chats.list(account);
 	assertEquals(scans, 1);
+	const realNow = Date.now;
+	Date.now = () => realNow() + 24 * 60 * 60 * 1000;
+	try {
+		await chats.list(account);
+		assertEquals(scans, 1);
+	} finally {
+		Date.now = realNow;
+	}
 	assertEquals(await chats.list({ id: 2, name: "Other" }), []);
 	allowed = false;
 	assertEquals(await chats.authorizedChat(-101, account), null);

@@ -43,6 +43,7 @@ button[hidden],
 	box-shadow: 0 2px 10px var(--shadow);
 }
 .plane,
+.reload,
 .clear,
 .avatar {
 	display: grid;
@@ -114,12 +115,31 @@ button:hover {
 	padding: 5px 9px;
 	border: 1px solid var(--x-border-normal, var(--border));
 }
+.reload,
 .clear {
 	width: 30px;
 	height: 30px;
+	color: var(--muted);
+}
+.reload svg {
+	width: 15px;
+	height: 15px;
+}
+.reload:disabled {
+	cursor: default;
+	opacity: 0.65;
+}
+.reload[data-loading] svg {
+	animation: stash-spin 0.8s linear infinite;
+}
+@keyframes stash-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+.clear {
 	font-size: 20px;
 	font-weight: 400;
-	color: var(--muted);
 }
 .status {
 	min-width: 0;

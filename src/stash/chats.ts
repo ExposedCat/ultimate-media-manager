@@ -26,10 +26,7 @@ function canShare(member: ChatMember, chat: ChatFullInfo) {
 }
 
 export class StashChats {
-	private readonly lists = new Map<
-		number,
-		{ chats: Destination[]; until: number }
-	>();
+	private readonly lists = new Map<number, Destination[]>();
 	private readonly loading = new Map<number, Promise<Destination[]>>();
 	private readonly avatarCache = new Map<
 		string,
@@ -111,16 +108,21 @@ export class StashChats {
 		const pending = this.loading.get(account.id);
 		if (pending) return pending;
 		const cached = this.lists.get(account.id);
-		if (!refresh && cached && cached.until > Date.now()) return cached.chats;
+		if (!refresh && cached) {
+			this.lists.delete(account.id);
+			this.lists.set(account.id, cached);
+			return cached;
+		}
 
 		const load = this.discover(account);
 		this.loading.set(account.id, load);
 		try {
 			const chats = await load;
 			if (this.loading.get(account.id) === load) {
+				this.lists.delete(account.id);
 				if (this.lists.size >= 128)
 					this.lists.delete(this.lists.keys().next().value as number);
-				this.lists.set(account.id, { chats, until: Date.now() + 2 * 60_000 });
+				this.lists.set(account.id, chats);
 			}
 			return chats;
 		} finally {

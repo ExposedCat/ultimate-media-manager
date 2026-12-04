@@ -34,7 +34,7 @@ export default defineBackground(() => {
 		string,
 		{
 			token: string;
-			until: number;
+			inFlight: boolean;
 			result: Promise<ExtensionResponse<unknown>>;
 		}
 	>();
@@ -69,10 +69,8 @@ export default defineBackground(() => {
 				const cached = chats.get(store);
 				if (
 					cached?.token === cookie.value &&
-					cached.until > Date.now() &&
 					!request.payload?.rerank &&
-					(!request.payload?.refresh ||
-						cached.until === Number.POSITIVE_INFINITY)
+					(!request.payload?.refresh || cached.inFlight)
 				)
 					return cached.result;
 				const path = request.payload?.refresh
@@ -81,20 +79,16 @@ export default defineBackground(() => {
 				const result = api(path, cookie.value);
 				const entry = {
 					token: cookie.value,
-					until: Number.POSITIVE_INFINITY,
+					inFlight: true,
 					result,
 				};
 				chats.set(store, entry);
 				try {
 					const response = await result;
-					if (response.ok) entry.until = Date.now() + 60_000;
+					if (response.ok) entry.inFlight = false;
 					return response;
 				} finally {
-					if (
-						entry.until === Number.POSITIVE_INFINITY &&
-						chats.get(store) === entry
-					)
-						chats.delete(store);
+					if (entry.inFlight && chats.get(store) === entry) chats.delete(store);
 				}
 			}
 			case "share":

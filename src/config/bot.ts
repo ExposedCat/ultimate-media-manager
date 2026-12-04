@@ -22,6 +22,7 @@ import type { Bot } from "../types/telegram.ts";
 import { telegramApiRetry } from "./api-retry.ts";
 import { APP_ENV } from "./env.ts";
 import { initLocaleEngine } from "./locale-engine.ts";
+import { createTelegramFetch } from "./telegram-fetch.ts";
 
 function extendContext(bot: Bot, database: Database) {
 	bot.use(async (ctx, next) => {
@@ -119,7 +120,13 @@ export async function startBot(database: Database) {
 	const localesPath = new URL("../locales/", import.meta.url).pathname;
 
 	const i18n = initLocaleEngine(localesPath);
-	const bot = new TelegramBot<CustomContext>(APP_ENV.TOKEN);
+	const telegramFetch = createTelegramFetch();
+	const bot = new TelegramBot<CustomContext>(APP_ENV.TOKEN, {
+		client: {
+			baseFetchConfig: {},
+			fetch: telegramFetch.fetch,
+		},
+	});
 
 	bot.api.config.use(telegramApiRetry());
 

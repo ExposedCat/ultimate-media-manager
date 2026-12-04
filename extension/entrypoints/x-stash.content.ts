@@ -23,6 +23,8 @@ const stashIcon =
 	'<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4.5 2.5h7v11L8 11l-3.5 2.5z"/></svg>';
 const planeIcon =
 	'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/></svg>';
+const reloadIcon =
+	'<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.35-3.42L13 6"/><path d="M13 2.5V6H9.5"/></svg>';
 
 function button(label: string, className: string) {
 	const element = document.createElement("button");
@@ -78,6 +80,7 @@ export default defineContentScript({
 		let queuePoll = 0;
 		let pollTimer: ReturnType<typeof setTimeout> | undefined;
 		let sending = false;
+		let reloadingChats = false;
 		let chatLoad = 0;
 		let refreshPending = false;
 		let suppressFocusRefresh = false;
@@ -104,13 +107,15 @@ export default defineContentScript({
 		const targets = document.createElement("div");
 		targets.className = "targets";
 		targets.setAttribute("aria-label", "Telegram chats");
+		const reload = button("Reload Telegram chats", "reload");
+		reload.innerHTML = reloadIcon;
 		const notice = document.createElement("span");
 		notice.className = "status";
 		notice.setAttribute("role", "status");
 		const actionButton = button("", "action");
 		const clear = button("Clear Stash selection", "clear");
 		clear.textContent = "×";
-		pill.append(plane, count, targets, notice, actionButton, clear);
+		pill.append(plane, count, targets, reload, notice, actionButton, clear);
 		shadow.append(pill);
 		document.body.append(host);
 
@@ -185,6 +190,9 @@ export default defineContentScript({
 					: "Clear Stash selection";
 			clear.setAttribute("aria-label", clear.title);
 			const visibleChats = pending || !selected.size ? undefined : chats;
+			reload.hidden = !visibleChats?.length;
+			reload.disabled = reloadingChats;
+			reload.toggleAttribute("data-loading", reloadingChats);
 			if (visibleChats !== renderedChats) {
 				renderedChats = visibleChats;
 				targets.replaceChildren();
@@ -236,9 +244,11 @@ export default defineContentScript({
 		}
 
 		async function loadChats(silent = false, refresh = false, rerank = false) {
-			if (!selected.size || pending) return;
+			if (!selected.size || pending || (!refresh && reloadingChats)) return;
 			const attempt = ++chatLoad;
+			if (refresh) reloadingChats = true;
 			if (!silent) error("");
+			else if (refresh) paint();
 			const loading = setTimeout(() => {
 				if (
 					!silent &&
@@ -251,7 +261,12 @@ export default defineContentScript({
 			}, 150);
 			const response = await request("chats", { refresh, rerank });
 			clearTimeout(loading);
-			if (attempt !== chatLoad || !selected.size || pending) return;
+			if (attempt !== chatLoad) return;
+			reloadingChats = false;
+			if (!selected.size || pending) {
+				paint();
+				return;
+			}
 			chats = response.ok ? response.data.chats : [];
 			if (!response.ok) {
 				error(
@@ -423,10 +438,15 @@ export default defineContentScript({
 				return;
 			}
 			chatLoad++;
+			reloadingChats = false;
 			selected.clear();
 			pending = undefined;
 			chats = [];
 			error("");
+		});
+		reload.addEventListener("click", (event) => {
+			if (event.isTrusted && !pending && !reloadingChats && selected.size)
+				void loadChats(false, true);
 		});
 		actionButton.addEventListener("click", (event) => {
 			if (event.isTrusted) buttonAction?.();
