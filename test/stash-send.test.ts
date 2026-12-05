@@ -213,3 +213,356 @@ test("Stash reuses matching browser photos and refuses to substitute a photo for
 		deleteCachedMedia(url);
 	}
 });
+
+test("Stash stitches quote-of-reply-of-quote chains and replies into one nested post regardless of order", async () => {
+	const laytonUrl = "https://x.com/Layton_Gott/status/401";
+	const ahmadUrl = "https://x.com/TheAhmadOsman/status/402";
+	const taelinUrl = "https://x.com/VictorTaelin/status/403";
+	const cinnaUrl = "https://x.com/1337isnot1337/status/404";
+	const jasonUrl = "https://x.com/jasonxac/status/405";
+
+	const laytonMeta = {
+		postId: "401",
+		authorHandle: "Layton_Gott",
+		authorName: "Layton Gott",
+		text: "Opus 4.8-level scores from a 35B open-weight MoE model btw.",
+		mediaCount: 1,
+	};
+	const ahmadMeta = {
+		postId: "402",
+		authorHandle: "TheAhmadOsman",
+		authorName: "Ahmad",
+		text: "As foretold",
+		mediaCount: 1,
+		quotedPost: laytonMeta,
+	};
+	const taelinShallow = {
+		postId: "403",
+		replyToId: "402",
+		isComment: true,
+		authorHandle: "VictorTaelin",
+		authorName: "Taelin",
+		text: "@TheAhmadOsman who cares about a model from years ago",
+		mediaCount: 0,
+	};
+	const cinnaMeta = {
+		postId: "404",
+		authorHandle: "1337isnot1337",
+		authorName: "Cinna Davis",
+		text: "model release dates",
+		mediaCount: 0,
+		quotedPost: taelinShallow,
+	};
+	const jasonMeta = {
+		postId: "405",
+		replyToId: "404",
+		isComment: true,
+		authorHandle: "jasonxac",
+		authorName: "Jason",
+		text: "@1337isnot1337 lmao it feels like o1 preview came out in 2015",
+		mediaCount: 0,
+	};
+
+	setCachedMedia(laytonUrl, {
+		kind: "image",
+		fileId: "layton-photo",
+		metadata: laytonMeta,
+	});
+	setCachedMedia(ahmadUrl, {
+		kind: "images",
+		items: [
+			{ kind: "image", fileId: "ahmad-photo" },
+			{ kind: "image", fileId: "layton-photo" },
+		],
+		metadata: ahmadMeta,
+	});
+	const originalFetch = globalThis.fetch;
+	globalThis.fetch = (async (input) => {
+		const target = String(input);
+		if (target.includes("403"))
+			return Response.json({
+				id_str: "403",
+				text: taelinShallow.text,
+				in_reply_to_status_id_str: "402",
+				user: { name: "Taelin", screen_name: "VictorTaelin" },
+				parent: {
+					id_str: "402",
+					text: ahmadMeta.text,
+					user: { name: "Ahmad", screen_name: "TheAhmadOsman" },
+					quoted_tweet: {
+						id_str: "401",
+						text: laytonMeta.text,
+						user: { name: "Layton Gott", screen_name: "Layton_Gott" },
+					},
+				},
+			});
+		if (target.includes("404"))
+			return Response.json({
+				id_str: "404",
+				text: cinnaMeta.text,
+				user: { name: "Cinna Davis", screen_name: "1337isnot1337" },
+				quoted_tweet: {
+					id_str: "403",
+					text: taelinShallow.text,
+					in_reply_to_status_id_str: "402",
+					user: { name: "Taelin", screen_name: "VictorTaelin" },
+				},
+			});
+		if (target.includes("405"))
+			return Response.json({
+				id_str: "405",
+				text: jasonMeta.text,
+				in_reply_to_status_id_str: "404",
+				user: { name: "Jason", screen_name: "jasonxac" },
+			});
+		throw new Error(`Unexpected fetch ${target}`);
+	}) as typeof fetch;
+
+	const messages: InputRichMessage[] = [];
+	const ctx = context((_id, message) => {
+		messages.push(message);
+		return {};
+	});
+	try {
+		const permutations = [
+			[ahmadUrl, cinnaUrl, jasonUrl],
+			[jasonUrl, cinnaUrl, ahmadUrl],
+			[laytonUrl, ahmadUrl, taelinUrl, cinnaUrl, jasonUrl],
+		];
+		for (const urls of permutations) {
+			messages.length = 0;
+			await sendSelection(
+				ctx,
+				user,
+				share(urls.map((u) => ({ url: u }))),
+			);
+			expect(messages.length).toEqual(1);
+			const msg = messages[0];
+			const html = msg.html ?? "";
+			expect(html.split("Scout</a> shared").length).toEqual(2);
+			expect(html).toContain(cinnaUrl);
+			expect(html).toContain("this post with comments");
+			expect(html).toContain(
+				`<blockquote>\n<blockquote>\n<p><a href="https://x.com/TheAhmadOsman"><b>Ahmad</b></a><br>As foretold</p>\n<img src="tg://photo?id=media_0"/>\n<blockquote>\n<p><a href="https://x.com/Layton_Gott"><b>Layton Gott</b></a><br>Opus 4.8-level scores from a 35B open-weight MoE model btw.</p>\n<img src="tg://photo?id=media_1"/>\n</blockquote>\n</blockquote>\n<p><a href="https://x.com/VictorTaelin"><b>Taelin</b></a><br>@TheAhmadOsman who cares about a model from years ago</p>\n</blockquote>\n<blockquote>\n<p><a href="https://x.com/jasonxac"><b>Jason</b></a><br>@1337isnot1337 lmao it feels like o1 preview came out in 2015</p>\n</blockquote>`,
+			);
+			expect(msg.media?.map((m) => m.media.media)).toEqual([
+				"ahmad-photo",
+				"layton-photo",
+			]);
+		}
+
+		messages.length = 0;
+		await sendSelection(
+			ctx,
+			user,
+			share([{ url: taelinUrl }, { url: cinnaUrl }]),
+		);
+		expect(messages.length).toEqual(1);
+		expect(messages[0].html ?? "").toContain("As foretold");
+		expect(messages[0].html ?? "").toContain("Opus 4.8-level scores");
+		expect((messages[0].html ?? "").split("Scout</a> shared").length).toEqual(2);
+	} finally {
+		globalThis.fetch = originalFetch;
+		for (const link of [laytonUrl, ahmadUrl, taelinUrl, cinnaUrl, jasonUrl])
+			deleteCachedMedia(link);
+	}
+});
+
+test("Stash nests reply-to-reply chains, replies with quotes, quote chains, and uses one footer for unrelated posts", async () => {
+	const rootUrl = "https://x.com/a/status/501";
+	const reply1Url = "https://x.com/b/status/502";
+	const reply2Url = "https://x.com/c/status/503";
+	const quoteUrl = "https://x.com/q/status/504";
+	const otherUrl = "https://x.com/z/status/505";
+	const outerQuoteUrl = "https://x.com/o/status/506";
+	const midQuoteUrl = "https://x.com/m/status/507";
+	const innerQuoteUrl = "https://x.com/i/status/508";
+
+	setCachedMedia(rootUrl, {
+		kind: "image",
+		fileId: "root-img",
+		metadata: {
+			postId: "501",
+			authorName: "Root",
+			text: "Root text",
+			mediaCount: 1,
+		},
+	});
+	setCachedMedia(quoteUrl, {
+		kind: "image",
+		fileId: "quote-img",
+		metadata: {
+			postId: "504",
+			authorName: "Quoted",
+			text: "Quoted text",
+			mediaCount: 1,
+		},
+	});
+	setCachedMedia(reply1Url, {
+		kind: "images",
+		items: [
+			{ kind: "image", fileId: "reply1-img" },
+			{ kind: "image", fileId: "quote-img" },
+		],
+		metadata: {
+			postId: "502",
+			replyToId: "501",
+			isComment: true,
+			authorName: "Reply1",
+			text: "First reply",
+			mediaCount: 1,
+			quotedPost: {
+				postId: "504",
+				authorName: "Quoted",
+				text: "Quoted text",
+				mediaCount: 1,
+			},
+		},
+	});
+	setCachedMedia(reply2Url, {
+		kind: "video",
+		fileId: "reply2-vid",
+		metadata: {
+			postId: "503",
+			replyToId: "502",
+			isComment: true,
+			authorName: "Reply2",
+			text: "Nested reply",
+			mediaCount: 1,
+		},
+	});
+	setCachedMedia(otherUrl, {
+		kind: "image",
+		fileId: "other-img",
+		metadata: {
+			postId: "505",
+			authorName: "Other",
+			text: "Unrelated post",
+			mediaCount: 1,
+		},
+	});
+	setCachedMedia(innerQuoteUrl, {
+		kind: "image",
+		fileId: "inner-q-img",
+		metadata: {
+			postId: "508",
+			authorName: "Inner",
+			text: "Inner quote",
+			mediaCount: 1,
+		},
+	});
+	setCachedMedia(midQuoteUrl, {
+		kind: "images",
+		items: [
+			{ kind: "image", fileId: "mid-q-img" },
+			{ kind: "image", fileId: "inner-q-img" },
+		],
+		metadata: {
+			postId: "507",
+			authorName: "Mid",
+			text: "Middle quote",
+			mediaCount: 1,
+			quotedPost: {
+				postId: "508",
+				authorName: "Inner",
+				text: "Inner quote",
+				mediaCount: 1,
+			},
+		},
+	});
+	setCachedMedia(outerQuoteUrl, {
+		kind: "image",
+		fileId: "mid-q-img",
+		metadata: {
+			postId: "506",
+			authorName: "Outer",
+			text: "Outer quote",
+			mediaCount: 0,
+			quotedPost: {
+				postId: "507",
+				authorName: "Mid",
+				text: "Middle quote",
+				mediaCount: 1,
+			},
+		},
+	});
+
+	const messages: InputRichMessage[] = [];
+	const ctx = context((_id, message) => {
+		messages.push(message);
+		return {};
+	});
+	try {
+		await sendSelection(
+			ctx,
+			user,
+			share([
+				{ url: reply2Url },
+				{ url: reply1Url },
+				{ url: quoteUrl },
+				{ url: rootUrl },
+			]),
+		);
+		expect(messages.length).toEqual(1);
+		const nestedHtml = messages[0].html ?? "";
+		expect(nestedHtml.split("Scout</a> shared").length).toEqual(2);
+		expect(nestedHtml).toContain(
+			`<blockquote>\n<p><b>Reply1</b><br>First reply</p>\n<img src="tg://photo?id=media_1"/>\n<blockquote>\n<p><b>Quoted</b><br>Quoted text</p>\n<img src="tg://photo?id=media_2"/>\n</blockquote>\n<blockquote>\n<p><b>Reply2</b><br>Nested reply</p>\n<video src="tg://video?id=media_3"/>\n</blockquote>\n</blockquote>`,
+		);
+		expect(messages[0].media?.map((m) => m.media.media)).toEqual([
+			"root-img",
+			"reply1-img",
+			"quote-img",
+			"reply2-vid",
+		]);
+
+		for (const order of [
+			[outerQuoteUrl, midQuoteUrl, innerQuoteUrl],
+			[innerQuoteUrl, midQuoteUrl, outerQuoteUrl],
+		]) {
+			messages.length = 0;
+			await sendSelection(
+				ctx,
+				user,
+				share(order.map((u) => ({ url: u }))),
+			);
+			expect(messages.length).toEqual(1);
+			const quoteHtml = messages[0].html ?? "";
+			expect(quoteHtml.split("Scout</a> shared").length).toEqual(2);
+			expect(quoteHtml).toContain(
+				`<p><b>Outer</b><br>Outer quote</p>\n<blockquote>\n<p><b>Mid</b><br>Middle quote</p>\n<img src="tg://photo?id=media_0"/>\n<blockquote>\n<p><b>Inner</b><br>Inner quote</p>\n<img src="tg://photo?id=media_1"/>\n</blockquote>\n</blockquote>`,
+			);
+			expect(messages[0].media?.map((m) => m.media.media)).toEqual([
+				"mid-q-img",
+				"inner-q-img",
+			]);
+		}
+
+		messages.length = 0;
+		await sendSelection(
+			ctx,
+			user,
+			share([{ url: rootUrl }, { url: otherUrl }]),
+		);
+		expect(messages.length).toEqual(1);
+		const multiHtml = messages[0].html ?? "";
+		expect(multiHtml.split("Scout</a> shared").length).toEqual(2);
+		expect(multiHtml).toContain("Root text");
+		expect(multiHtml).toContain("<hr>\n<p><b>Other</b><br>Unrelated post</p>");
+		expect(multiHtml).toContain(
+			`<a href="tg://user?id=8">Scout</a> shared 2 posts (<a href="${rootUrl}">1</a>, <a href="${otherUrl}">2</a>)`,
+		);
+	} finally {
+		for (const link of [
+			rootUrl,
+			reply1Url,
+			reply2Url,
+			quoteUrl,
+			otherUrl,
+			outerQuoteUrl,
+			midQuoteUrl,
+			innerQuoteUrl,
+		])
+			deleteCachedMedia(link);
+	}
+});

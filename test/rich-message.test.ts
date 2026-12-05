@@ -516,3 +516,86 @@ test("Threads posts link to threads.com profiles and nest quotes and comments", 
 	const badge = '<tg-emoji emoji-id="5951665890079544884">✅</tg-emoji> ';
 	expect(result.html).toEqual(`<p>${badge}<a href="https://www.threads.com/@maksym.trach"><b>Maksym Trach</b></a> · Nov 26, 2026<br>First line<br>Second line</p>\n<video src="tg://video?id=media_0"/>\n<blockquote>\n<p><a href="https://www.threads.com/@quoted.user"><b>Quoted</b></a><br>Quoted body</p>\n<img src="tg://photo?id=media_1"/>\n</blockquote>\n<blockquote>\n<p><a href="https://www.threads.com/@reply.user"><b>Reply Author</b></a><br>Nice!</p>\n<img src="tg://photo?id=media_2"/>\n</blockquote>\n<hr>\n<p><tg-emoji emoji-id="5273863760929372027">🧵</tg-emoji> <a href="tg://user?id=42">Sender</a> shared <a href="https://www.threads.com/share/BADl3Yd6fC">this video</a></p>`);
 });
+
+test("X posts render media inside parent posts, deeply nested quotes, and nested comment replies", () => {
+	const result = buildRichMessage({
+		baseHtml: "Sender shared this post with comments",
+		captionEnabled: true,
+		sourceType: "twitter",
+		media: [
+			{ kind: "image", media: "parent-photo" },
+			{ kind: "image", media: "inner-quote-photo" },
+			{ kind: "image", media: "comment-photo" },
+			{ kind: "video", media: "comment-quote-video" },
+			{ kind: "image", media: "nested-reply-photo" },
+		],
+		metadata: {
+			authorName: "Cinna",
+			text: "Root",
+			mediaCount: 0,
+			quotedPost: {
+				authorName: "Taelin",
+				text: "Quoted reply",
+				mediaCount: 0,
+				parentPost: {
+					authorName: "Ahmad",
+					text: "Parent",
+					mediaCount: 1,
+					quotedPost: {
+						authorName: "Layton",
+						text: "Inner quote",
+						mediaCount: 1,
+					},
+				},
+			},
+			comments: [
+				{
+					authorName: "Jason",
+					text: "Comment",
+					mediaCount: 1,
+					quotedPost: {
+						authorName: "Cited",
+						text: "Comment quote",
+						mediaCount: 1,
+					},
+					comments: [
+						{
+							authorName: "Nested",
+							text: "Reply to comment",
+							mediaCount: 1,
+						},
+					],
+				},
+			],
+		},
+	});
+
+	expect(result.html).toEqual(
+		`<p><b>Cinna</b><br>Root</p>
+<blockquote>
+<blockquote>
+<p><b>Ahmad</b><br>Parent</p>
+<img src="tg://photo?id=media_0"/>
+<blockquote>
+<p><b>Layton</b><br>Inner quote</p>
+<img src="tg://photo?id=media_1"/>
+</blockquote>
+</blockquote>
+<p><b>Taelin</b><br>Quoted reply</p>
+</blockquote>
+<blockquote>
+<p><b>Jason</b><br>Comment</p>
+<img src="tg://photo?id=media_2"/>
+<blockquote>
+<p><b>Cited</b><br>Comment quote</p>
+<video src="tg://video?id=media_3"/>
+</blockquote>
+<blockquote>
+<p><b>Nested</b><br>Reply to comment</p>
+<img src="tg://photo?id=media_4"/>
+</blockquote>
+</blockquote>
+<hr>
+<p><tg-emoji emoji-id="5334651953488080684">🐦</tg-emoji> Sender shared this post with comments</p>`,
+	);
+});

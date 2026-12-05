@@ -205,11 +205,27 @@ function buildTwitterPost(
 	captionEnabled = true,
 	platform: "twitter" | "threads" = "twitter",
 ): { html: string; next: number } {
+	let next = start;
+	let parentHtml = "";
+	if (meta.parentPost) {
+		const parent = buildTwitterPost(
+			meta.parentPost,
+			mediaTags,
+			next,
+			undefined,
+			true,
+			false,
+			captionEnabled,
+			platform,
+		);
+		parentHtml = parent.html;
+		next = parent.next;
+	}
 	const previewCount = Math.min(mediaCount, meta.linkPreviewCount ?? 0);
 	const ownMedia = mediaBlock(
-		mediaTags.slice(start, start + mediaCount - previewCount),
+		mediaTags.slice(next, next + mediaCount - previewCount),
 	);
-	let next = start + mediaCount - previewCount;
+	next += mediaCount - previewCount;
 	let quotedHtml = "";
 	if (meta.quotedPost) {
 		const quoted = buildTwitterPost(
@@ -227,20 +243,25 @@ function buildTwitterPost(
 	}
 	const previewHtml = mediaTags.slice(next, next + previewCount).join("\n");
 	next += previewCount;
-
-	const parentHtml =
-		captionEnabled && meta.parentPost
-			? buildTwitterPost(
-					meta.parentPost,
-					[],
-					0,
-					undefined,
-					true,
-					false,
-					true,
-					platform,
-				).html
-			: "";
+	let commentsHtml = "";
+	if (quoted && meta.comments?.length) {
+		const rendered: string[] = [];
+		for (const child of meta.comments) {
+			const result = buildTwitterPost(
+				child,
+				mediaTags,
+				next,
+				undefined,
+				true,
+				true,
+				captionEnabled,
+				platform,
+			);
+			if (result.html) rendered.push(result.html);
+			next = result.next;
+		}
+		commentsHtml = rendered.join("\n");
+	}
 	const text = meta.text ?? "";
 	const textHtml = renderPostText(
 		text,
@@ -258,6 +279,7 @@ function buildTwitterPost(
 		ownMedia,
 		quotedHtml,
 		previewHtml,
+		commentsHtml,
 	].filter(Boolean);
 
 	return {
@@ -290,11 +312,45 @@ function twitterAuthor(
 	return `${meta.authorVerified === true ? `${VERIFIED_EMOJI} ` : ""}${author}`;
 }
 
-function twitterMediaCount(meta: PostCaptionMeta): number {
+export function twitterMediaCount(
+	meta: PostCaptionMeta,
+	includeComments = false,
+): number {
 	return (
+		(meta.parentPost ? twitterMediaCount(meta.parentPost, false) : 0) +
 		(meta.mediaCount ?? 0) +
-		(meta.quotedPost ? twitterMediaCount(meta.quotedPost) : 0)
+		(meta.quotedPost ? twitterMediaCount(meta.quotedPost, false) : 0) +
+		(includeComments
+			? (meta.comments ?? []).reduce(
+					(sum, child) => sum + twitterMediaCount(child, true),
+					0,
+				)
+			: 0)
 	);
+}
+
+function twitterTreeText(meta: PostCaptionMeta, includeComments = false): string {
+	return [
+		meta.parentPost ? twitterTreeText(meta.parentPost, false) : "",
+		meta.text ?? "",
+		meta.quotedPost ? twitterTreeText(meta.quotedPost, false) : "",
+		...(includeComments
+			? (meta.comments ?? []).map((child) => twitterTreeText(child, true))
+			: []),
+	]
+		.filter(Boolean)
+		.join("\n");
+}
+
+export function commentSectionInfo(
+	comment: PostCaptionMeta,
+	platform: "twitter" | "threads" | "reddit" = "twitter",
+) {
+	if (platform === "reddit") return comment;
+	return {
+		text: twitterTreeText(comment, true),
+		mediaCount: twitterMediaCount(comment, true),
+	};
 }
 
 function metadataQuote(
@@ -397,15 +453,27 @@ function formatCount(value: number) {
 	return value.toLocaleString("en-US");
 }
 
+function commentItemMediaCount(
+	comment: PostCaptionMeta,
+	platform: "twitter" | "threads" | "reddit",
+): number {
+	return platform === "reddit"
+		? (comment.mediaCount ?? 0)
+		: twitterMediaCount(comment, true);
+}
+
 function commentMediaCount<T>(data: RichMessageData<T>): number {
-	return data.sourceType === "twitter" ||
-		data.sourceType === "threads" ||
-		data.sourceType === "reddit"
-		? (data.metadata?.comments ?? []).reduce(
-				(sum, comment) => sum + (comment.mediaCount ?? 0),
-				0,
-			)
-		: 0;
+	if (
+		data.sourceType !== "twitter" &&
+		data.sourceType !== "threads" &&
+		data.sourceType !== "reddit"
+	)
+		return 0;
+	const platform = data.sourceType;
+	return (data.metadata?.comments ?? []).reduce(
+		(sum, comment) => sum + commentItemMediaCount(comment, platform),
+		0,
+	);
 }
 
 function buildComments(
@@ -415,31 +483,33 @@ function buildComments(
 ): string {
 	let offset = 0;
 	const entries = comments.map((comment) => {
-		const media = mediaTags.slice(
-			offset,
-			offset + Math.min(1, comment.mediaCount ?? 0),
-		);
-		offset += comment.mediaCount ?? 0;
+		const count = commentItemMediaCount(comment, platform);
+		const media =
+			platform === "reddit"
+				? mediaTags.slice(offset, offset + Math.min(1, count))
+				: mediaTags.slice(offset, offset + count);
+		offset += count;
 		return { comment, media };
 	});
-	const sections = commentSections(entries, ({ comment }) => comment).map(
-		(entries) =>
-			entries
-				.map(({ comment, media }) =>
-					platform === "reddit"
-						? buildRedditComment(comment, media)
-						: buildTwitterPost(
-								comment,
-								media,
-								0,
-								media.length,
-								true,
-								true,
-								true,
-								platform,
-							).html,
-				)
-				.join("\n"),
+	const sections = commentSections(entries, ({ comment }) =>
+		commentSectionInfo(comment, platform),
+	).map((entries) =>
+		entries
+			.map(({ comment, media }) =>
+				platform === "reddit"
+					? buildRedditComment(comment, media)
+					: buildTwitterPost(
+							comment,
+							media,
+							0,
+							comment.mediaCount ?? 0,
+							true,
+							true,
+							true,
+							platform,
+						).html,
+			)
+			.join("\n"),
 	);
 	if (sections.length < 2) return sections[0] ?? "";
 	let html = sections[sections.length - 1];
@@ -462,18 +532,30 @@ export function selectRichMessageComments<T>(
 		!data.metadata?.comments?.length
 	)
 		return data;
+	const platform = data.sourceType;
 	const comments = data.metadata.comments;
 	const rootCount = Math.max(0, data.media.length - commentMediaCount(data));
 	const media = data.media.slice(0, rootCount);
 	let offset = rootCount;
-	const selected = commentSections(comments, (comment) => comment)
+	const selected = commentSections(comments, (comment) =>
+		commentSectionInfo(comment, platform),
+	)
 		.flat()
 		.slice(0, limit);
 	const normalized = selected.map((comment) => {
-		const item = (comment.mediaCount ?? 0) > 0 ? data.media[offset] : undefined;
-		if (item) media.push(item);
-		offset += comment.mediaCount ?? 0;
-		return { ...comment, mediaCount: item ? 1 : 0 };
+		const count = commentItemMediaCount(comment, platform);
+		if (platform === "reddit") {
+			const item = count > 0 ? data.media[offset] : undefined;
+			if (item) media.push(item);
+			offset += count;
+			return { ...comment, mediaCount: item ? 1 : 0 };
+		}
+		const items = data.media.slice(offset, offset + count);
+		media.push(...items);
+		offset += count;
+		return items.length === count
+			? comment
+			: { ...comment, mediaCount: Math.min(comment.mediaCount ?? 0, items.length) };
 	});
 	return {
 		...data,

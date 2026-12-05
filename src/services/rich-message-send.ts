@@ -26,8 +26,18 @@ export function sendLinkPosts<R>(
 			buildRichContent(post, `post_${index}`),
 		);
 		const media = parts.flatMap((part) => part.media);
+		const html = parts
+			.map((part) => part.html)
+			.filter(Boolean)
+			.reduce(
+				(acc, part) =>
+					acc
+						? `${acc}\n${acc.endsWith("</details>") ? "" : "<hr>\n"}${part}`
+						: part,
+				"",
+			);
 		return send({
-			html: parts.map((part) => part.html).join("\n"),
+			html,
 			...(media.length > 0 && { media }),
 		});
 	};
