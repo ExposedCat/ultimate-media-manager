@@ -1,7 +1,6 @@
 import { GrammyError, HttpError } from "grammy";
 import { escapeHtml } from "../helpers/html.ts";
 import type { PostCaptionMeta } from "../services/caption.ts";
-import { commentSections } from "../services/comment-sections.ts";
 import { reserveDeveloperNotice } from "../services/developer-notice.ts";
 import {
 	attributionMediaKind,
@@ -19,7 +18,6 @@ import { sendLinkPosts } from "../services/rich-message-send.ts";
 import {
 	type RichMediaItem,
 	type RichMessageData,
-	commentSectionInfo,
 	twitterMediaCount,
 } from "../services/rich-message.ts";
 import { responseSlideshowDelay } from "../services/slideshow.ts";
@@ -45,52 +43,6 @@ type PostNode = {
 const MAX_COMMENT_DEPTH = 4;
 
 export class UnconfirmedDelivery extends Error {}
-
-function definedFields(meta: PostCaptionMeta): PostCaptionMeta {
-	const result: PostCaptionMeta = {};
-	for (const [key, value] of Object.entries(meta)) {
-		if (value !== undefined)
-			(result as Record<string, unknown>)[key] = value;
-	}
-	return result;
-}
-
-function cloneNode(node: PostNode): PostNode {
-	return {
-		meta: { ...node.meta },
-		ownMedia: [...node.ownMedia],
-		linkPreviews: [...node.linkPreviews],
-		parentPost: node.parentPost ? cloneNode(node.parentPost) : undefined,
-		quotedPost: node.quotedPost ? cloneNode(node.quotedPost) : undefined,
-		comments: node.comments.map(cloneNode),
-	};
-}
-
-function mergeNode(base: PostNode, rich: PostNode): PostNode {
-	const ownMedia =
-		rich.ownMedia.length > base.ownMedia.length
-			? [...rich.ownMedia]
-			: [...base.ownMedia];
-	const linkPreviews =
-		rich.linkPreviews.length > base.linkPreviews.length
-			? [...rich.linkPreviews]
-			: [...base.linkPreviews];
-	const mergeChild = (a?: PostNode, b?: PostNode): PostNode | undefined => {
-		if (a && b && a.meta.postId && a.meta.postId === b.meta.postId)
-			return mergeNode(a, b);
-		return b ? cloneNode(b) : a ? cloneNode(a) : undefined;
-	};
-	return {
-		meta: { ...base.meta, ...definedFields(rich.meta) },
-		ownMedia,
-		linkPreviews,
-		parentPost: mergeChild(base.parentPost, rich.parentPost),
-		quotedPost: mergeChild(base.quotedPost, rich.quotedPost),
-		comments: rich.comments.length
-			? rich.comments.map(cloneNode)
-			: base.comments.map(cloneNode),
-	};
-}
 
 function unpackTree(
 	meta: PostCaptionMeta,
@@ -226,146 +178,185 @@ function packNode(node: PostNode): {
 	return { metadata, media };
 }
 
-function subtreeDepth(node: PostNode): number {
-	return node.comments.length
-		? 1 + Math.max(...node.comments.map(subtreeDepth))
-		: 0;
+type TreeEntry = {
+	id?: string;
+	post: Selected;
+	source?: PostNode;
+	own?: PostNode;
+	parent?: TreeEntry;
+	children: TreeEntry[];
+	embeddedQuote?: TreeEntry;
+	absorbed: boolean;
+};
+
+function findSelectedAncestor(
+	roots: (PostNode | string | undefined)[],
+	selfId: string | undefined,
+	byId: Map<string, TreeEntry>,
+): TreeEntry | undefined {
+	const queue = [...roots];
+	const seen = new Set<string>();
+	if (selfId) seen.add(selfId);
+	for (let i = 0; i < queue.length; i++) {
+		const item = queue[i];
+		if (!item) continue;
+		const id = typeof item === "string" ? item : item.meta.postId;
+		if (id) {
+			if (seen.has(id)) continue;
+			seen.add(id);
+			const match = byId.get(id);
+			if (match) return match;
+		}
+		if (typeof item !== "string") {
+			if (item.meta.replyToId) queue.push(item.meta.replyToId);
+			if (item.parentPost) queue.push(item.parentPost);
+			if (item.quotedPost) queue.push(item.quotedPost);
+		}
+	}
+	return undefined;
+}
+
+function ownCopy(entry: TreeEntry): PostNode {
+	const own = entry.own!;
+	return {
+		meta: { ...own.meta },
+		ownMedia: [...own.ownMedia],
+		linkPreviews: [...own.linkPreviews],
+		quotedPost: entry.embeddedQuote ? ownCopy(entry.embeddedQuote) : undefined,
+		comments: [],
+	};
+}
+
+function flattenChain(
+	entry: TreeEntry,
+	inBranch: boolean,
+	depth: number,
+): PostNode[] {
+	const result = ownCopy(entry);
+	if (!entry.children.length) return [result];
+	if (entry.children.length === 1 && !inBranch) {
+		return [result, ...flattenChain(entry.children[0], false, depth)];
+	}
+	if (depth >= MAX_COMMENT_DEPTH) {
+		return [
+			result,
+			...entry.children.flatMap((child) => flattenChain(child, false, depth)),
+		];
+	}
+	const childInBranch = entry.children.length > 1;
+	for (const child of entry.children) {
+		result.comments.push(...flattenChain(child, childInBranch, depth + 1));
+	}
+	return [result];
 }
 
 function groupSelection(posts: Selected[]): Selected[] {
 	if (posts.length <= 1) return posts;
-	type Entry = { id?: string; post: Selected; node?: PostNode };
-	const entries: Entry[] = posts.map((post) => ({
-		id: post.data.metadata?.postId ?? post.url.split("/").at(-1),
-		post,
-		node: post.data.metadata
+	const entries: TreeEntry[] = posts.map((post) => {
+		const source = post.data.metadata
 			? unpackPost(post.data.metadata, post.data.media)
-			: undefined,
-	}));
-	const byId = new Map<string, Entry>();
+			: undefined;
+		const own: PostNode | undefined = source
+			? {
+					meta: { ...source.meta },
+					ownMedia: [...source.ownMedia],
+					linkPreviews: [...source.linkPreviews],
+					comments: [],
+				}
+			: undefined;
+		return {
+			id: post.data.metadata?.postId ?? post.url.split("/").at(-1),
+			post,
+			source,
+			own,
+			children: [],
+			absorbed: false,
+		};
+	});
+	const byId = new Map<string, TreeEntry>();
 	for (const entry of entries) {
-		if (entry.id && entry.node) byId.set(entry.id, entry);
+		if (entry.id && entry.own) byId.set(entry.id, entry);
 	}
 
-	const absorbed = new Set<string>();
-	const enrich = (
-		node: PostNode,
-		embedded: boolean,
-		ancestors: Set<string>,
-	): PostNode => {
-		let current = node;
-		const id = current.meta.postId;
-		if (embedded && id && !ancestors.has(id)) {
-			const match = byId.get(id);
-			if (match?.node) {
-				current = mergeNode(current, match.node);
-				absorbed.add(id);
+	for (const entry of entries) {
+		const queue = [entry.source?.parentPost, entry.source?.quotedPost];
+		for (let i = 0; i < queue.length; i++) {
+			const node = queue[i];
+			if (!node) continue;
+			const match = node.meta.postId ? byId.get(node.meta.postId) : undefined;
+			if (match?.own) {
+				if (node.ownMedia.length > match.own.ownMedia.length)
+					match.own.ownMedia = [...node.ownMedia];
+				if (node.linkPreviews.length > match.own.linkPreviews.length)
+					match.own.linkPreviews = [...node.linkPreviews];
 			}
+			if (node.parentPost) queue.push(node.parentPost);
+			if (node.quotedPost) queue.push(node.quotedPost);
 		}
-		const nextAncestors = new Set(ancestors);
-		if (id) nextAncestors.add(id);
+	}
 
-		if (current.quotedPost) {
-			current = {
-				...current,
-				quotedPost: enrich(current.quotedPost, true, nextAncestors),
-			};
+	const dualQuoteCandidates: { entry: TreeEntry; quote: TreeEntry }[] = [];
+	const hasCycle = (child: TreeEntry, parent: TreeEntry) => {
+		for (let cur: TreeEntry | undefined = parent; cur; cur = cur.parent) {
+			if (cur === child) return true;
 		}
-
-		const parentId = current.parentPost?.meta.postId ?? current.meta.replyToId;
-		if (embedded) {
-			let parent = current.parentPost;
-			if (!parent && parentId && !nextAncestors.has(parentId)) {
-				const match = byId.get(parentId);
-				if (match?.node) {
-					parent = cloneNode(match.node);
-					absorbed.add(parentId);
-				}
-			}
-			if (parent) {
-				current = {
-					...current,
-					parentPost: enrich(parent, true, nextAncestors),
-				};
-			}
-		} else if (current.parentPost && (!parentId || !byId.has(parentId))) {
-			current = {
-				...current,
-				parentPost: enrich(current.parentPost, true, nextAncestors),
-			};
-		}
-		return current;
+		return false;
 	};
 
 	for (const entry of entries) {
-		if (entry.node)
-			entry.node = enrich(
-				entry.node,
-				false,
-				new Set(entry.id ? [entry.id] : []),
-			);
+		if (!entry.source || !entry.own) continue;
+		const replyTarget = findSelectedAncestor(
+			[entry.source.meta.replyToId, entry.source.parentPost],
+			entry.id,
+			byId,
+		);
+		const quoteTarget = findSelectedAncestor(
+			[entry.source.quotedPost],
+			entry.id,
+			byId,
+		);
+		const target = replyTarget ?? quoteTarget;
+		if (target && !hasCycle(entry, target)) {
+			entry.parent = target;
+			target.children.push(entry);
+			if (replyTarget && quoteTarget && replyTarget !== quoteTarget) {
+				dualQuoteCandidates.push({ entry, quote: quoteTarget });
+			}
+		}
 	}
 
-	const grouped = new Set<Entry>();
-	const parentOf = new Map<Entry, Entry>();
-	for (const entry of entries) {
-		const node = entry.node;
-		if (!node || (entry.id && absorbed.has(entry.id))) continue;
-		const parentId = node.meta.replyToId;
-		const parent = parentId ? byId.get(parentId) : undefined;
+	const rootOf = (entry: TreeEntry) => {
+		let cur = entry;
+		while (cur.parent) cur = cur.parent;
+		return cur;
+	};
+	for (const { entry, quote } of dualQuoteCandidates) {
 		if (
-			!parent?.node ||
-			parent === entry ||
-			(parent.id && absorbed.has(parent.id))
-		)
-			continue;
-
-		let root = parent;
-		let depth = 1;
-		let cycle = false;
-		for (
-			let cursor = parentOf.get(root);
-			cursor;
-			cursor = parentOf.get(cursor)
+			!quote.parent &&
+			!quote.children.length &&
+			!quote.absorbed &&
+			rootOf(quote) !== rootOf(entry)
 		) {
-			if (cursor === entry) {
-				cycle = true;
-				break;
-			}
-			root = cursor;
-			depth++;
+			entry.embeddedQuote = quote;
+			quote.absorbed = true;
 		}
-		if (cycle || depth + subtreeDepth(node) > MAX_COMMENT_DEPTH || !root.node)
-			continue;
-
-		const savedParent = node.parentPost;
-		node.parentPost = undefined;
-		parent.node.comments.push(node);
-		const fits =
-			commentSections(root.node.comments, (c) =>
-				commentSectionInfo(packNode(c).metadata, "twitter"),
-			).flat().length === root.node.comments.length;
-		if (!fits) {
-			parent.node.comments.pop();
-			node.parentPost = savedParent;
-			continue;
-		}
-		parentOf.set(entry, parent);
-		grouped.add(entry);
 	}
 
 	return entries
-		.filter(
-			(entry) =>
-				!grouped.has(entry) && (!entry.id || !absorbed.has(entry.id)),
-		)
+		.filter((entry) => !entry.parent && !entry.absorbed)
 		.map((entry) => {
-			if (!entry.node) return entry.post;
-			const packed = packNode(entry.node);
+			if (!entry.own) return entry.post;
+			const root = ownCopy(entry);
+			const rootBranches = entry.children.length > 1;
+			for (const child of entry.children) {
+				root.comments.push(...flattenChain(child, rootBranches, 1));
+			}
+			const packed = packNode(root);
 			return {
 				url: entry.post.url,
 				data: {
 					...entry.post.data,
+					expandComments: root.comments.length > 0,
 					metadata: packed.metadata,
 					media: packed.media,
 				},

@@ -25,6 +25,7 @@ export type RichMessageData<T = string | InputFile> = {
 	baseHtml: string;
 	baseHtmlWithoutComments?: string;
 	captionEnabled: boolean;
+	expandComments?: boolean;
 	media: RichMediaItem<T>[];
 	metadata?: PostCaptionMeta | null;
 	sourceType: SourceType;
@@ -110,6 +111,7 @@ function buildRichHtml(data: RichMessageData, mediaTags: string[]) {
 				metadata?.comments ?? [],
 				mediaTags.slice(postMediaCount),
 				sourceType,
+				data.expandComments,
 			),
 		);
 		return joinBlocks(
@@ -342,7 +344,7 @@ function twitterTreeText(meta: PostCaptionMeta, includeComments = false): string
 		.join("\n");
 }
 
-export function commentSectionInfo(
+function commentSectionInfo(
 	comment: PostCaptionMeta,
 	platform: "twitter" | "threads" | "reddit" = "twitter",
 ) {
@@ -480,6 +482,7 @@ function buildComments(
 	comments: PostCaptionMeta[],
 	mediaTags: string[],
 	platform: "twitter" | "threads" | "reddit",
+	expandComments = false,
 ): string {
 	let offset = 0;
 	const entries = comments.map((comment) => {
@@ -491,26 +494,31 @@ function buildComments(
 		offset += count;
 		return { comment, media };
 	});
+	const renderEntry = ({
+		comment,
+		media,
+	}: {
+		comment: PostCaptionMeta;
+		media: string[];
+	}) =>
+		platform === "reddit"
+			? buildRedditComment(comment, media)
+			: buildTwitterPost(
+					comment,
+					media,
+					0,
+					comment.mediaCount ?? 0,
+					true,
+					true,
+					true,
+					platform,
+				).html;
+	if (expandComments && platform !== "reddit") {
+		return entries.map(renderEntry).filter(Boolean).join("\n");
+	}
 	const sections = commentSections(entries, ({ comment }) =>
 		commentSectionInfo(comment, platform),
-	).map((entries) =>
-		entries
-			.map(({ comment, media }) =>
-				platform === "reddit"
-					? buildRedditComment(comment, media)
-					: buildTwitterPost(
-							comment,
-							media,
-							0,
-							comment.mediaCount ?? 0,
-							true,
-							true,
-							true,
-							platform,
-						).html,
-			)
-			.join("\n"),
-	);
+	).map((entries) => entries.map(renderEntry).join("\n"));
 	if (sections.length < 2) return sections[0] ?? "";
 	let html = sections[sections.length - 1];
 	for (let i = sections.length - 2; i >= 0; i--) {
@@ -537,11 +545,13 @@ export function selectRichMessageComments<T>(
 	const rootCount = Math.max(0, data.media.length - commentMediaCount(data));
 	const media = data.media.slice(0, rootCount);
 	let offset = rootCount;
-	const selected = commentSections(comments, (comment) =>
-		commentSectionInfo(comment, platform),
-	)
-		.flat()
-		.slice(0, limit);
+	const selected = (
+		data.expandComments && platform !== "reddit"
+			? comments
+			: commentSections(comments, (comment) =>
+					commentSectionInfo(comment, platform),
+				).flat()
+	).slice(0, limit);
 	const normalized = selected.map((comment) => {
 		const count = commentItemMediaCount(comment, platform);
 		if (platform === "reddit") {

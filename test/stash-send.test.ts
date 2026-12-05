@@ -214,19 +214,27 @@ test("Stash reuses matching browser photos and refuses to substitute a photo for
 	}
 });
 
-test("Stash stitches quote-of-reply-of-quote chains and replies into one nested post regardless of order", async () => {
+test("Stash renders strictly selected posts in chronological order without unselected quotes or deep nesting", async () => {
 	const laytonUrl = "https://x.com/Layton_Gott/status/401";
 	const ahmadUrl = "https://x.com/TheAhmadOsman/status/402";
 	const taelinUrl = "https://x.com/VictorTaelin/status/403";
 	const cinnaUrl = "https://x.com/1337isnot1337/status/404";
 	const jasonUrl = "https://x.com/jasonxac/status/405";
 
+	const qwenMeta = {
+		postId: "400",
+		authorHandle: "Alibaba_Qwen",
+		authorName: "Qwen",
+		text: "Qwen4-35B-A3B launch announcement",
+		mediaCount: 1,
+	};
 	const laytonMeta = {
 		postId: "401",
 		authorHandle: "Layton_Gott",
 		authorName: "Layton Gott",
 		text: "Opus 4.8-level scores from a 35B open-weight MoE model btw.",
 		mediaCount: 1,
+		quotedPost: qwenMeta,
 	};
 	const ahmadMeta = {
 		postId: "402",
@@ -234,7 +242,7 @@ test("Stash stitches quote-of-reply-of-quote chains and replies into one nested 
 		authorName: "Ahmad",
 		text: "As foretold",
 		mediaCount: 1,
-		quotedPost: laytonMeta,
+		quotedPost: { ...laytonMeta, quotedPost: undefined },
 	};
 	const taelinShallow = {
 		postId: "403",
@@ -264,8 +272,11 @@ test("Stash stitches quote-of-reply-of-quote chains and replies into one nested 
 	};
 
 	setCachedMedia(laytonUrl, {
-		kind: "image",
-		fileId: "layton-photo",
+		kind: "images",
+		items: [
+			{ kind: "image", fileId: "layton-photo" },
+			{ kind: "image", fileId: "qwen-photo" },
+		],
 		metadata: laytonMeta,
 	});
 	setCachedMedia(ahmadUrl, {
@@ -324,12 +335,10 @@ test("Stash stitches quote-of-reply-of-quote chains and replies into one nested 
 		return {};
 	});
 	try {
-		const permutations = [
-			[ahmadUrl, cinnaUrl, jasonUrl],
-			[jasonUrl, cinnaUrl, ahmadUrl],
+		for (const urls of [
 			[laytonUrl, ahmadUrl, taelinUrl, cinnaUrl, jasonUrl],
-		];
-		for (const urls of permutations) {
+			[jasonUrl, cinnaUrl, taelinUrl, ahmadUrl, laytonUrl],
+		]) {
 			messages.length = 0;
 			await sendSelection(
 				ctx,
@@ -339,15 +348,17 @@ test("Stash stitches quote-of-reply-of-quote chains and replies into one nested 
 			expect(messages.length).toEqual(1);
 			const msg = messages[0];
 			const html = msg.html ?? "";
+			expect(html.includes("Qwen")).toEqual(false);
+			expect(html.includes("<details>")).toEqual(false);
 			expect(html.split("Scout</a> shared").length).toEqual(2);
-			expect(html).toContain(cinnaUrl);
-			expect(html).toContain("this post with comments");
-			expect(html).toContain(
-				`<blockquote>\n<blockquote>\n<p><a href="https://x.com/TheAhmadOsman"><b>Ahmad</b></a><br>As foretold</p>\n<img src="tg://photo?id=media_0"/>\n<blockquote>\n<p><a href="https://x.com/Layton_Gott"><b>Layton Gott</b></a><br>Opus 4.8-level scores from a 35B open-weight MoE model btw.</p>\n<img src="tg://photo?id=media_1"/>\n</blockquote>\n</blockquote>\n<p><a href="https://x.com/VictorTaelin"><b>Taelin</b></a><br>@TheAhmadOsman who cares about a model from years ago</p>\n</blockquote>\n<blockquote>\n<p><a href="https://x.com/jasonxac"><b>Jason</b></a><br>@1337isnot1337 lmao it feels like o1 preview came out in 2015</p>\n</blockquote>`,
+			expect(html).toContain(laytonUrl);
+			expect(html).toContain("this image with comments");
+			expect(html).toEqual(
+				`<p><a href="https://x.com/Layton_Gott"><b>Layton Gott</b></a><br>Opus 4.8-level scores from a 35B open-weight MoE model btw.</p>\n<img src="tg://photo?id=media_0"/>\n<blockquote>\n<p><a href="https://x.com/TheAhmadOsman"><b>Ahmad</b></a><br>As foretold</p>\n<img src="tg://photo?id=media_1"/>\n</blockquote>\n<blockquote>\n<p><a href="https://x.com/VictorTaelin"><b>Taelin</b></a><br>@TheAhmadOsman who cares about a model from years ago</p>\n</blockquote>\n<blockquote>\n<p><a href="https://x.com/1337isnot1337"><b>Cinna Davis</b></a><br>model release dates</p>\n</blockquote>\n<blockquote>\n<p><a href="https://x.com/jasonxac"><b>Jason</b></a><br>@1337isnot1337 lmao it feels like o1 preview came out in 2015</p>\n</blockquote>\n<hr>\n<p><tg-emoji emoji-id="5334651953488080684">🐦</tg-emoji> <a href="tg://user?id=8">Scout</a> shared <a href="${laytonUrl}">this image with comments</a></p>`,
 			);
 			expect(msg.media?.map((m) => m.media.media)).toEqual([
-				"ahmad-photo",
 				"layton-photo",
+				"ahmad-photo",
 			]);
 		}
 
@@ -355,12 +366,18 @@ test("Stash stitches quote-of-reply-of-quote chains and replies into one nested 
 		await sendSelection(
 			ctx,
 			user,
-			share([{ url: taelinUrl }, { url: cinnaUrl }]),
+			share([{ url: ahmadUrl }, { url: cinnaUrl }, { url: jasonUrl }]),
 		);
 		expect(messages.length).toEqual(1);
-		expect(messages[0].html ?? "").toContain("As foretold");
-		expect(messages[0].html ?? "").toContain("Opus 4.8-level scores");
-		expect((messages[0].html ?? "").split("Scout</a> shared").length).toEqual(2);
+		const bridged = messages[0];
+		const bridgedHtml = bridged.html ?? "";
+		expect(bridgedHtml.includes("Layton")).toEqual(false);
+		expect(bridgedHtml.includes("Taelin")).toEqual(false);
+		expect(bridgedHtml.includes("Qwen")).toEqual(false);
+		expect(bridgedHtml).toContain(
+			`<p><a href="https://x.com/TheAhmadOsman"><b>Ahmad</b></a><br>As foretold</p>\n<img src="tg://photo?id=media_0"/>\n<blockquote>\n<p><a href="https://x.com/1337isnot1337"><b>Cinna Davis</b></a><br>model release dates</p>\n</blockquote>\n<blockquote>\n<p><a href="https://x.com/jasonxac"><b>Jason</b></a><br>@1337isnot1337 lmao it feels like o1 preview came out in 2015</p>\n</blockquote>`,
+		);
+		expect(bridged.media?.map((m) => m.media.media)).toEqual(["ahmad-photo"]);
 	} finally {
 		globalThis.fetch = originalFetch;
 		for (const link of [laytonUrl, ahmadUrl, taelinUrl, cinnaUrl, jasonUrl])
@@ -368,15 +385,17 @@ test("Stash stitches quote-of-reply-of-quote chains and replies into one nested 
 	}
 });
 
-test("Stash nests reply-to-reply chains, replies with quotes, quote chains, and uses one footer for unrelated posts", async () => {
+test("Stash flattens linear chains, indents only on branches, and uses one footer for unrelated posts", async () => {
 	const rootUrl = "https://x.com/a/status/501";
-	const reply1Url = "https://x.com/b/status/502";
-	const reply2Url = "https://x.com/c/status/503";
-	const quoteUrl = "https://x.com/q/status/504";
-	const otherUrl = "https://x.com/z/status/505";
-	const outerQuoteUrl = "https://x.com/o/status/506";
-	const midQuoteUrl = "https://x.com/m/status/507";
-	const innerQuoteUrl = "https://x.com/i/status/508";
+	const branchAUrl = "https://x.com/b/status/502";
+	const branchA1Url = "https://x.com/c/status/503";
+	const branchA2Url = "https://x.com/d/status/504";
+	const branchBUrl = "https://x.com/e/status/505";
+	const branchB1Url = "https://x.com/f/status/506";
+	const otherUrl = "https://x.com/z/status/507";
+	const outerQuoteUrl = "https://x.com/o/status/508";
+	const midQuoteUrl = "https://x.com/m/status/509";
+	const innerQuoteUrl = "https://x.com/i/status/510";
 
 	setCachedMedia(rootUrl, {
 		kind: "image",
@@ -388,46 +407,63 @@ test("Stash nests reply-to-reply chains, replies with quotes, quote chains, and 
 			mediaCount: 1,
 		},
 	});
-	setCachedMedia(quoteUrl, {
+	setCachedMedia(branchAUrl, {
 		kind: "image",
-		fileId: "quote-img",
-		metadata: {
-			postId: "504",
-			authorName: "Quoted",
-			text: "Quoted text",
-			mediaCount: 1,
-		},
-	});
-	setCachedMedia(reply1Url, {
-		kind: "images",
-		items: [
-			{ kind: "image", fileId: "reply1-img" },
-			{ kind: "image", fileId: "quote-img" },
-		],
+		fileId: "a-img",
 		metadata: {
 			postId: "502",
 			replyToId: "501",
 			isComment: true,
-			authorName: "Reply1",
-			text: "First reply",
+			authorName: "BranchA",
+			text: "Branch A",
 			mediaCount: 1,
-			quotedPost: {
-				postId: "504",
-				authorName: "Quoted",
-				text: "Quoted text",
-				mediaCount: 1,
-			},
 		},
 	});
-	setCachedMedia(reply2Url, {
+	setCachedMedia(branchA1Url, {
 		kind: "video",
-		fileId: "reply2-vid",
+		fileId: "a1-vid",
 		metadata: {
 			postId: "503",
 			replyToId: "502",
 			isComment: true,
-			authorName: "Reply2",
-			text: "Nested reply",
+			authorName: "BranchA1",
+			text: "Follow-up A1",
+			mediaCount: 1,
+		},
+	});
+	setCachedMedia(branchA2Url, {
+		kind: "image",
+		fileId: "a2-img",
+		metadata: {
+			postId: "504",
+			replyToId: "503",
+			isComment: true,
+			authorName: "BranchA2",
+			text: "Follow-up A2",
+			mediaCount: 1,
+		},
+	});
+	setCachedMedia(branchBUrl, {
+		kind: "image",
+		fileId: "b-img",
+		metadata: {
+			postId: "505",
+			replyToId: "501",
+			isComment: true,
+			authorName: "BranchB",
+			text: "Branch B",
+			mediaCount: 1,
+		},
+	});
+	setCachedMedia(branchB1Url, {
+		kind: "image",
+		fileId: "b1-img",
+		metadata: {
+			postId: "506",
+			replyToId: "505",
+			isComment: true,
+			authorName: "BranchB1",
+			text: "Follow-up B1",
 			mediaCount: 1,
 		},
 	});
@@ -435,7 +471,7 @@ test("Stash nests reply-to-reply chains, replies with quotes, quote chains, and 
 		kind: "image",
 		fileId: "other-img",
 		metadata: {
-			postId: "505",
+			postId: "507",
 			authorName: "Other",
 			text: "Unrelated post",
 			mediaCount: 1,
@@ -445,7 +481,7 @@ test("Stash nests reply-to-reply chains, replies with quotes, quote chains, and 
 		kind: "image",
 		fileId: "inner-q-img",
 		metadata: {
-			postId: "508",
+			postId: "510",
 			authorName: "Inner",
 			text: "Inner quote",
 			mediaCount: 1,
@@ -458,12 +494,12 @@ test("Stash nests reply-to-reply chains, replies with quotes, quote chains, and 
 			{ kind: "image", fileId: "inner-q-img" },
 		],
 		metadata: {
-			postId: "507",
+			postId: "509",
 			authorName: "Mid",
 			text: "Middle quote",
 			mediaCount: 1,
 			quotedPost: {
-				postId: "508",
+				postId: "510",
 				authorName: "Inner",
 				text: "Inner quote",
 				mediaCount: 1,
@@ -474,12 +510,12 @@ test("Stash nests reply-to-reply chains, replies with quotes, quote chains, and 
 		kind: "image",
 		fileId: "mid-q-img",
 		metadata: {
-			postId: "506",
+			postId: "508",
 			authorName: "Outer",
 			text: "Outer quote",
 			mediaCount: 0,
 			quotedPost: {
-				postId: "507",
+				postId: "509",
 				authorName: "Mid",
 				text: "Middle quote",
 				mediaCount: 1,
@@ -497,23 +533,27 @@ test("Stash nests reply-to-reply chains, replies with quotes, quote chains, and 
 			ctx,
 			user,
 			share([
-				{ url: reply2Url },
-				{ url: reply1Url },
-				{ url: quoteUrl },
 				{ url: rootUrl },
+				{ url: branchAUrl },
+				{ url: branchA1Url },
+				{ url: branchA2Url },
+				{ url: branchBUrl },
+				{ url: branchB1Url },
 			]),
 		);
 		expect(messages.length).toEqual(1);
-		const nestedHtml = messages[0].html ?? "";
-		expect(nestedHtml.split("Scout</a> shared").length).toEqual(2);
-		expect(nestedHtml).toContain(
-			`<blockquote>\n<p><b>Reply1</b><br>First reply</p>\n<img src="tg://photo?id=media_1"/>\n<blockquote>\n<p><b>Quoted</b><br>Quoted text</p>\n<img src="tg://photo?id=media_2"/>\n</blockquote>\n<blockquote>\n<p><b>Reply2</b><br>Nested reply</p>\n<video src="tg://video?id=media_3"/>\n</blockquote>\n</blockquote>`,
+		const branchedHtml = messages[0].html ?? "";
+		expect(branchedHtml.split("Scout</a> shared").length).toEqual(2);
+		expect(branchedHtml).toContain(
+			`<p><b>Root</b><br>Root text</p>\n<img src="tg://photo?id=media_0"/>\n<blockquote>\n<p><b>BranchA</b><br>Branch A</p>\n<img src="tg://photo?id=media_1"/>\n<blockquote>\n<p><b>BranchA1</b><br>Follow-up A1</p>\n<video src="tg://video?id=media_2"/>\n</blockquote>\n<blockquote>\n<p><b>BranchA2</b><br>Follow-up A2</p>\n<img src="tg://photo?id=media_3"/>\n</blockquote>\n</blockquote>\n<blockquote>\n<p><b>BranchB</b><br>Branch B</p>\n<img src="tg://photo?id=media_4"/>\n<blockquote>\n<p><b>BranchB1</b><br>Follow-up B1</p>\n<img src="tg://photo?id=media_5"/>\n</blockquote>\n</blockquote>`,
 		);
 		expect(messages[0].media?.map((m) => m.media.media)).toEqual([
 			"root-img",
-			"reply1-img",
-			"quote-img",
-			"reply2-vid",
+			"a-img",
+			"a1-vid",
+			"a2-img",
+			"b-img",
+			"b1-img",
 		]);
 
 		for (const order of [
@@ -530,11 +570,11 @@ test("Stash nests reply-to-reply chains, replies with quotes, quote chains, and 
 			const quoteHtml = messages[0].html ?? "";
 			expect(quoteHtml.split("Scout</a> shared").length).toEqual(2);
 			expect(quoteHtml).toContain(
-				`<p><b>Outer</b><br>Outer quote</p>\n<blockquote>\n<p><b>Mid</b><br>Middle quote</p>\n<img src="tg://photo?id=media_0"/>\n<blockquote>\n<p><b>Inner</b><br>Inner quote</p>\n<img src="tg://photo?id=media_1"/>\n</blockquote>\n</blockquote>`,
+				`<p><b>Inner</b><br>Inner quote</p>\n<img src="tg://photo?id=media_0"/>\n<blockquote>\n<p><b>Mid</b><br>Middle quote</p>\n<img src="tg://photo?id=media_1"/>\n</blockquote>\n<blockquote>\n<p><b>Outer</b><br>Outer quote</p>\n</blockquote>`,
 			);
 			expect(messages[0].media?.map((m) => m.media.media)).toEqual([
-				"mid-q-img",
 				"inner-q-img",
+				"mid-q-img",
 			]);
 		}
 
@@ -555,9 +595,11 @@ test("Stash nests reply-to-reply chains, replies with quotes, quote chains, and 
 	} finally {
 		for (const link of [
 			rootUrl,
-			reply1Url,
-			reply2Url,
-			quoteUrl,
+			branchAUrl,
+			branchA1Url,
+			branchA2Url,
+			branchBUrl,
+			branchB1Url,
 			otherUrl,
 			outerQuoteUrl,
 			midQuoteUrl,

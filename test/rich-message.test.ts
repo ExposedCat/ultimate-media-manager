@@ -598,4 +598,38 @@ test("X posts render media inside parent posts, deeply nested quotes, and nested
 <hr>
 <p><tg-emoji emoji-id="5334651953488080684">🐦</tg-emoji> Sender shared this post with comments</p>`,
 	);
+
+	const expanded = buildRichMessage({
+		baseHtml: "Sender shared this image with comments",
+		captionEnabled: true,
+		expandComments: true,
+		sourceType: "twitter",
+		media: [
+			{ kind: "image", media: "root-photo" },
+			{ kind: "image", media: "first-photo" },
+		],
+		metadata: {
+			authorName: "Layton",
+			text: "First",
+			mediaCount: 1,
+			comments: [
+				{ authorName: "Ahmad", text: "Second", mediaCount: 1 },
+				{ authorName: "Taelin", text: "Third", mediaCount: 0 },
+			],
+		},
+	});
+	expect(expanded.html?.includes("<details>")).toEqual(false);
+	expect(expanded.html).toEqual(
+		`<p><b>Layton</b><br>First</p>
+<img src="tg://photo?id=media_0"/>
+<blockquote>
+<p><b>Ahmad</b><br>Second</p>
+<img src="tg://photo?id=media_1"/>
+</blockquote>
+<blockquote>
+<p><b>Taelin</b><br>Third</p>
+</blockquote>
+<hr>
+<p><tg-emoji emoji-id="5334651953488080684">🐦</tg-emoji> Sender shared this image with comments</p>`,
+	);
 });
