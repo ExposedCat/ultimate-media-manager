@@ -4,27 +4,34 @@ import type {
 	InputRichMessage,
 	InputRichMessageWithoutUpload,
 	RichBlock,
+	RichBlockCaption,
 	RichText,
 } from "grammy/types";
 
 import type { BotTelemetryEvents, DownloadContext } from "../types/context.ts";
+import type { Database } from "../types/database.ts";
 
 export const DEVELOPER_NOTICE_ID = "lifebox";
 export const DEVELOPER_NOTICE_INTERVAL = 30;
-export const DEVELOPER_NOTICE_AUTO_ENABLED = false;
-export const LIFEBOX_BOT_USERNAME = "@Lifebox_Robot";
+export const DEVELOPER_NOTICE_AUTO_ENABLED = true;
 export const DEVELOPER_NOTICE_CALLBACK_PATTERN = /^dn:(g|q):([A-Za-z0-9_-]+)$/;
 
-const MEMBERSHIP_CACHE_TTL_MS = 15 * 60_000;
-const MEMBERSHIP_ERROR_TTL_MS = 5 * 60_000;
-const LIFEBOX_ID_ERROR_COOLDOWN_MS = 60_000;
-const MAX_MEMBERSHIP_CACHE_ENTRIES = 5_000;
+export function formatNoticeDay(date: Date): string {
+	return date.toISOString().slice(0, 10);
+}
+
+export function shouldShowDeveloperNotice(mediaCount: number): boolean {
+	return (
+		mediaCount === 1 ||
+		(mediaCount > 0 && mediaCount % DEVELOPER_NOTICE_INTERVAL === 0)
+	);
+}
 
 export type DeveloperNoticeMode = "group" | "guest";
 
 export type DeveloperNoticeContext = Pick<
 	DownloadContext,
-	"api" | "chat" | "guestMessage" | "from" | "telemetry" | "db"
+	"chat" | "guestMessage" | "from" | "telemetry" | "db"
 >;
 
 export type ParsedDeveloperNoticeCallback =
@@ -41,31 +48,6 @@ export type DeveloperNoticeReservation = {
 	commit(): Promise<void>;
 	rollback(): Promise<void>;
 };
-
-type MembershipCacheEntry = {
-	isMember: boolean;
-	expiresAt: number;
-};
-
-type ChatMemberApi = Pick<
-	DownloadContext["api"],
-	"getChat" | "getChatMember"
->;
-
-let cachedLifeboxUserId: number | null = null;
-let lifeboxLookupRetryAfter = 0;
-let lifeboxLookupInFlight: Promise<number | null> | null = null;
-
-const membershipCache = new Map<number, MembershipCacheEntry>();
-const membershipInFlight = new Map<number, Promise<boolean>>();
-
-export function clearDeveloperNoticeCaches() {
-	cachedLifeboxUserId = null;
-	lifeboxLookupRetryAfter = 0;
-	lifeboxLookupInFlight = null;
-	membershipCache.clear();
-	membershipInFlight.clear();
-}
 
 export function buildDeveloperNoticeHtml(callbackData: string) {
 	return [
@@ -125,49 +107,204 @@ export function isDeveloperNoticeBlock(block: RichBlock): boolean {
 	);
 }
 
+function endsWithWhitespace(text: RichText): boolean {
+	if (typeof text === "string") return /[ \t]$/.test(text);
+	if (Array.isArray(text)) {
+		return text.length > 0 && endsWithWhitespace(text[text.length - 1]);
+	}
+	if ("text" in text) return endsWithWhitespace(text.text);
+	return false;
+}
+
+function trimTrailingSpace(text: RichText): RichText {
+	if (typeof text === "string") return text.replace(/[ \t]+$/, "");
+	if (Array.isArray(text) && text.length > 0) {
+		const last = trimTrailingSpace(text[text.length - 1]);
+		const next =
+			last === "" ? text.slice(0, -1) : [...text.slice(0, -1), last];
+		return next.length === 0 ? "" : next.length === 1 ? next[0] : next;
+	}
+	return text;
+}
+
+export function stripCustomEmojiFromRichText(text: RichText): RichText {
+	if (typeof text === "string") return text;
+	if (Array.isArray(text)) {
+		const result: RichText[] = [];
+		let removedPrevious = false;
+		for (const item of text) {
+			if (
+				typeof item === "object" &&
+				!Array.isArray(item) &&
+				item.type === "custom_emoji"
+			) {
+				removedPrevious = true;
+				continue;
+			}
+			let cleaned = stripCustomEmojiFromRichText(item);
+			if (removedPrevious) {
+				if (
+					typeof cleaned === "string" &&
+					(result.length === 0 || endsWithWhitespace(result[result.length - 1]))
+				) {
+					cleaned = cleaned.replace(/^[ \t]+/, "");
+				}
+				removedPrevious = false;
+			}
+			if (cleaned !== "" && (!Array.isArray(cleaned) || cleaned.length > 0)) {
+				result.push(cleaned);
+			}
+		}
+		if (
+			removedPrevious &&
+			result.length > 0 &&
+			endsWithWhitespace(result[result.length - 1])
+		) {
+			const trimmed = trimTrailingSpace(result[result.length - 1]);
+			if (trimmed === "") {
+				result.pop();
+			} else {
+				result[result.length - 1] = trimmed;
+			}
+		}
+		if (result.length === 0) return "";
+		return result.length === 1 ? result[0] : result;
+	}
+	if (text.type === "custom_emoji") return "";
+	if (text.type === "button") {
+		return {
+			...text,
+			button: {
+				...text.button,
+				text: stripCustomEmojiFromRichText(text.button.text),
+			},
+		};
+	}
+	if ("text" in text) {
+		const inner = stripCustomEmojiFromRichText(text.text);
+		if (inner === "") return "";
+		return { ...text, text: inner };
+	}
+	return text;
+}
+
+function stripCustomEmojiFromCaption(
+	caption: RichBlockCaption,
+): RichBlockCaption {
+	return {
+		text: stripCustomEmojiFromRichText(caption.text),
+		...(caption.credit !== undefined && {
+			credit: stripCustomEmojiFromRichText(caption.credit),
+		}),
+	};
+}
+
+export function stripCustomEmojiFromHtml(html: string): string {
+	return html
+		.replace(/[ \t]*<tg-emoji\b[^>]*>[\s\S]*?<\/tg-emoji>(?=$|<\/)/g, "")
+		.replace(/(?<=^|[>\s])<tg-emoji\b[^>]*>[\s\S]*?<\/tg-emoji>[ \t]*/g, "")
+		.replace(/<tg-emoji\b[^>]*>[\s\S]*?<\/tg-emoji>/g, "");
+}
+
+export function stripCustomEmojiFromRichMessage<
+	T extends InputRichMessage | InputRichMessageWithoutUpload,
+>(message: T): T {
+	if (!message.html) return message;
+	return {
+		...message,
+		html: stripCustomEmojiFromHtml(message.html),
+	};
+}
+
 export function richBlockToInputBlock(block: RichBlock): InputRichBlock {
 	switch (block.type) {
 		case "paragraph":
 		case "heading":
 		case "pre":
 		case "footer":
+		case "thinking":
+			return {
+				...block,
+				text: stripCustomEmojiFromRichText(block.text),
+			};
 		case "divider":
 		case "mathematical_expression":
 		case "anchor":
-		case "pullquote":
-		case "table":
-		case "buttons":
-		case "map":
-		case "thinking":
 			return block;
+		case "pullquote":
+			return {
+				...block,
+				text: stripCustomEmojiFromRichText(block.text),
+				...(block.credit !== undefined && {
+					credit: stripCustomEmojiFromRichText(block.credit),
+				}),
+			};
+		case "table":
+			return {
+				...block,
+				cells: block.cells.map((row) =>
+					row.map((cell) => ({
+						...cell,
+						...(cell.text !== undefined && {
+							text: stripCustomEmojiFromRichText(cell.text),
+						}),
+					})),
+				),
+				...(block.caption !== undefined && {
+					caption: stripCustomEmojiFromRichText(block.caption),
+				}),
+			};
+		case "buttons":
+			return {
+				...block,
+				buttons: block.buttons.map((button) => ({
+					...button,
+					text: stripCustomEmojiFromRichText(button.text),
+				})),
+			};
+		case "map":
+			return {
+				...block,
+				...(block.caption && {
+					caption: stripCustomEmojiFromCaption(block.caption),
+				}),
+			};
 		case "expandable_blockquote":
 			return {
 				type: "expandable_blockquote",
-				text: block.text,
-				...(block.credit !== undefined && { credit: block.credit }),
+				text: stripCustomEmojiFromRichText(block.text),
+				...(block.credit !== undefined && {
+					credit: stripCustomEmojiFromRichText(block.credit),
+				}),
 			};
 		case "blockquote":
 			return {
 				type: "blockquote",
 				blocks: richBlocksToInputBlocks(block.blocks),
-				...(block.credit !== undefined && { credit: block.credit }),
+				...(block.credit !== undefined && {
+					credit: stripCustomEmojiFromRichText(block.credit),
+				}),
 			};
 		case "collage":
 			return {
 				type: "collage",
 				blocks: richBlocksToInputBlocks(block.blocks),
-				...(block.caption && { caption: block.caption }),
+				...(block.caption && {
+					caption: stripCustomEmojiFromCaption(block.caption),
+				}),
 			};
 		case "slideshow":
 			return {
 				type: "slideshow",
 				blocks: richBlocksToInputBlocks(block.blocks),
-				...(block.caption && { caption: block.caption }),
+				...(block.caption && {
+					caption: stripCustomEmojiFromCaption(block.caption),
+				}),
 			};
 		case "details":
 			return {
 				type: "details",
-				summary: block.summary,
+				summary: stripCustomEmojiFromRichText(block.summary),
 				blocks: richBlocksToInputBlocks(block.blocks),
 				...(block.is_open && { is_open: block.is_open }),
 			};
@@ -188,7 +325,9 @@ export function richBlockToInputBlock(block: RichBlock): InputRichBlock {
 					media: best.file_id,
 					...(block.has_spoiler && { has_spoiler: true }),
 				},
-				...(block.caption && { caption: block.caption }),
+				...(block.caption && {
+					caption: stripCustomEmojiFromCaption(block.caption),
+				}),
 			};
 		}
 		case "video":
@@ -203,7 +342,9 @@ export function richBlockToInputBlock(block: RichBlock): InputRichBlock {
 					...(block.video.duration && { duration: block.video.duration }),
 					...(block.has_spoiler && { has_spoiler: true }),
 				},
-				...(block.caption && { caption: block.caption }),
+				...(block.caption && {
+					caption: stripCustomEmojiFromCaption(block.caption),
+				}),
 			};
 		case "animation":
 			return {
@@ -218,7 +359,9 @@ export function richBlockToInputBlock(block: RichBlock): InputRichBlock {
 					}),
 					...(block.has_spoiler && { has_spoiler: true }),
 				},
-				...(block.caption && { caption: block.caption }),
+				...(block.caption && {
+					caption: stripCustomEmojiFromCaption(block.caption),
+				}),
 			};
 		case "audio":
 			return {
@@ -230,7 +373,9 @@ export function richBlockToInputBlock(block: RichBlock): InputRichBlock {
 					...(block.audio.performer && { performer: block.audio.performer }),
 					...(block.audio.title && { title: block.audio.title }),
 				},
-				...(block.caption && { caption: block.caption }),
+				...(block.caption && {
+					caption: stripCustomEmojiFromCaption(block.caption),
+				}),
 			};
 		case "document":
 			return {
@@ -239,7 +384,9 @@ export function richBlockToInputBlock(block: RichBlock): InputRichBlock {
 					type: "document",
 					media: block.document.file_id,
 				},
-				...(block.caption && { caption: block.caption }),
+				...(block.caption && {
+					caption: stripCustomEmojiFromCaption(block.caption),
+				}),
 			};
 		case "voice_note":
 			return {
@@ -251,7 +398,9 @@ export function richBlockToInputBlock(block: RichBlock): InputRichBlock {
 						duration: block.voice_note.duration,
 					}),
 				},
-				...(block.caption && { caption: block.caption }),
+				...(block.caption && {
+					caption: stripCustomEmojiFromCaption(block.caption),
+				}),
 			};
 		default: {
 			const exhaustive: never = block;
@@ -275,89 +424,6 @@ export function stripDeveloperNoticeBlocks(blocks: RichBlock[]): {
 	return { removed: true, blocks: richBlocksToInputBlocks(remaining) };
 }
 
-async function resolveLifeboxUserId(api: ChatMemberApi): Promise<number | null> {
-	if (cachedLifeboxUserId !== null) return cachedLifeboxUserId;
-	if (Date.now() < lifeboxLookupRetryAfter) return null;
-	if (lifeboxLookupInFlight) return lifeboxLookupInFlight;
-
-	lifeboxLookupInFlight = (async () => {
-		try {
-			const chat = await api.getChat(LIFEBOX_BOT_USERNAME);
-			cachedLifeboxUserId = chat.id;
-			return chat.id;
-		} catch (error) {
-			lifeboxLookupRetryAfter = Date.now() + LIFEBOX_ID_ERROR_COOLDOWN_MS;
-			console.warn("[DeveloperNotice] Failed to resolve Lifebox bot user ID", {
-				username: LIFEBOX_BOT_USERNAME,
-				error,
-			});
-			return null;
-		} finally {
-			lifeboxLookupInFlight = null;
-		}
-	})();
-
-	return lifeboxLookupInFlight;
-}
-
-function setMembershipCache(chatId: number, entry: MembershipCacheEntry) {
-	if (membershipCache.has(chatId)) {
-		membershipCache.delete(chatId);
-	} else if (membershipCache.size >= MAX_MEMBERSHIP_CACHE_ENTRIES) {
-		const oldest = membershipCache.keys().next().value;
-		if (oldest !== undefined) membershipCache.delete(oldest);
-	}
-	membershipCache.set(chatId, entry);
-}
-
-export async function isLifeboxMember(
-	api: ChatMemberApi,
-	chatId: number,
-): Promise<boolean> {
-	const now = Date.now();
-	const cached = membershipCache.get(chatId);
-	if (cached && now < cached.expiresAt) {
-		return cached.isMember;
-	}
-
-	const pending = membershipInFlight.get(chatId);
-	if (pending) return pending;
-
-	const request = (async () => {
-		const lifeboxUserId = await resolveLifeboxUserId(api);
-		if (lifeboxUserId === null) return true;
-		try {
-			const member = await api.getChatMember(chatId, lifeboxUserId);
-			const isMember =
-				member.status === "creator" ||
-				member.status === "administrator" ||
-				member.status === "member" ||
-				(member.status === "restricted" && member.is_member);
-			setMembershipCache(chatId, {
-				isMember,
-				expiresAt: Date.now() + MEMBERSHIP_CACHE_TTL_MS,
-			});
-			return isMember;
-		} catch (error) {
-			console.warn("[DeveloperNotice] Failed to check Lifebox membership", {
-				chatId,
-				lifeboxUserId,
-				error,
-			});
-			setMembershipCache(chatId, {
-				isMember: true,
-				expiresAt: Date.now() + MEMBERSHIP_ERROR_TTL_MS,
-			});
-			return true;
-		} finally {
-			membershipInFlight.delete(chatId);
-		}
-	})();
-
-	membershipInFlight.set(chatId, request);
-	return request;
-}
-
 export function emitDeveloperNoticeTelemetry(
 	telemetry: DownloadContext["telemetry"],
 	attributes: BotTelemetryEvents["developer_notice"],
@@ -373,9 +439,49 @@ export function emitDeveloperNoticeTelemetry(
 	}
 }
 
+function isDuplicateKeyError(error: unknown): boolean {
+	return (
+		typeof error === "object" &&
+		error !== null &&
+		"code" in error &&
+		(error as { code?: unknown }).code === 11000
+	);
+}
+
+async function incrementDailyMediaCounter(
+	collection: Database["developerNoticeCounter"],
+	chatId: number,
+	day: string,
+): Promise<number | null> {
+	const incremented = await collection.findOneAndUpdate(
+		{ chatId, day },
+		{ $inc: { mediaCount: 1 } },
+		{ returnDocument: "after" },
+	);
+	if (incremented.value) return incremented.value.mediaCount;
+
+	try {
+		const reset = await collection.findOneAndUpdate(
+			{ chatId, day: { $ne: day } },
+			{ $set: { day, mediaCount: 1 } },
+			{ upsert: true, returnDocument: "after" },
+		);
+		if (reset.value) return reset.value.mediaCount;
+	} catch (error) {
+		if (!isDuplicateKeyError(error)) throw error;
+	}
+
+	const retried = await collection.findOneAndUpdate(
+		{ chatId, day },
+		{ $inc: { mediaCount: 1 } },
+		{ returnDocument: "after" },
+	);
+	return retried.value?.mediaCount ?? null;
+}
+
 export async function reserveDeveloperNotice(
 	ctx: DeveloperNoticeContext,
-	options: { force?: boolean; autoEnabled?: boolean } = {},
+	options: { force?: boolean; autoEnabled?: boolean; now?: Date } = {},
 ): Promise<DeveloperNoticeReservation | null> {
 	const chat = ctx.chat;
 	const db = ctx.db;
@@ -390,18 +496,20 @@ export async function reserveDeveloperNotice(
 	if (force && chat.type === "channel") return null;
 
 	const mode: DeveloperNoticeMode = isGuest ? "guest" : "group";
+	const now = options.now ?? new Date();
+	const day = formatNoticeDay(now);
 	let mediaCount: number | undefined;
 	let rollbackCounter: () => Promise<void> = async () => {};
 
 	if (!force && db) {
 		try {
-			const updated = await db.developerNoticeCounter.findOneAndUpdate(
-				{ chatId: chat.id },
-				{ $inc: { mediaCount: 1 } },
-				{ upsert: true, returnDocument: "after" },
+			const count = await incrementDailyMediaCounter(
+				db.developerNoticeCounter,
+				chat.id,
+				day,
 			);
-			if (!updated.value) return null;
-			mediaCount = updated.value.mediaCount;
+			if (count === null) return null;
+			mediaCount = count;
 		} catch (error) {
 			console.warn("[DeveloperNotice] Failed to increment chat media counter", {
 				chatId: chat.id,
@@ -417,7 +525,7 @@ export async function reserveDeveloperNotice(
 			rolledBack = true;
 			try {
 				await db.developerNoticeCounter.updateOne(
-					{ chatId: chat.id, mediaCount: { $gt: 0 } },
+					{ chatId: chat.id, day, mediaCount: { $gt: 0 } },
 					{ $inc: { mediaCount: -1 } },
 				);
 			} catch (error) {
@@ -433,13 +541,8 @@ export async function reserveDeveloperNotice(
 		};
 	}
 
-	const shouldCheckNotice =
-		force ||
-		(mediaCount !== undefined && mediaCount % DEVELOPER_NOTICE_INTERVAL === 0);
-	let shouldInject = shouldCheckNotice;
-	if (!force && shouldCheckNotice && mode === "group") {
-		shouldInject = !(await isLifeboxMember(ctx.api, chat.id));
-	}
+	const shouldInject =
+		force || (mediaCount !== undefined && shouldShowDeveloperNotice(mediaCount));
 
 	if (!shouldInject) {
 		return {
@@ -452,7 +555,7 @@ export async function reserveDeveloperNotice(
 		};
 	}
 
-	const sentAt = new Date();
+	const sentAt = now;
 	const noticeId =
 		mode === "guest" ? randomBytes(9).toString("base64url") : null;
 	const callbackData =

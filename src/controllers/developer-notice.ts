@@ -5,6 +5,7 @@ import {
 	DEVELOPER_NOTICE_ID,
 	emitDeveloperNoticeTelemetry,
 	parseDeveloperNoticeCallback,
+	stripCustomEmojiFromRichMessage,
 	stripDeveloperNoticeBlocks,
 } from "../services/developer-notice.ts";
 import type { CustomContext } from "../types/context.ts";
@@ -106,7 +107,10 @@ developerNoticeController.callbackQuery(
 
 		let modified = true;
 		try {
-			await ctx.api.editMessageTextInline(inlineMessageId, record.cleanMessage);
+			await ctx.api.editMessageTextInline(
+				inlineMessageId,
+				stripCustomEmojiFromRichMessage(record.cleanMessage),
+			);
 		} catch (error) {
 			if (isMessageNotModifiedError(error)) {
 				modified = false;

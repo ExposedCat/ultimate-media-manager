@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import type {
 	InputRichMessage,
 	InputRichMessageWithoutUpload,
@@ -10,11 +10,11 @@ import { developerNoticeController } from "../src/controllers/developer-notice.t
 import {
 	DEVELOPER_NOTICE_ID,
 	DEVELOPER_NOTICE_INTERVAL,
-	LIFEBOX_BOT_USERNAME,
-	clearDeveloperNoticeCaches,
-	isLifeboxMember,
+	formatNoticeDay,
 	parseDeveloperNoticeCallback,
 	reserveDeveloperNotice,
+	stripCustomEmojiFromHtml,
+	stripCustomEmojiFromRichText,
 	stripDeveloperNoticeBlocks,
 } from "../src/services/developer-notice.ts";
 import {
@@ -25,31 +25,90 @@ import { downloadMatchedUrl } from "../src/services/url-download.ts";
 import type { BotTelemetryEvents, CustomContext } from "../src/types/context.ts";
 import type {
 	Database,
+	DeveloperNoticeCounter,
 	DeveloperNoticeRecord,
 } from "../src/types/database.ts";
 
+type FakeCounterDoc = {
+	chatId: number;
+	day?: string;
+	mediaCount: number;
+};
+
 function createFakeDb() {
-	const counters = new Map<number, number>();
+	const counters = new Map<number, FakeCounterDoc>();
 	const notices = new Map<string, DeveloperNoticeRecord>();
+
+	const matchesDay = (
+		existing: FakeCounterDoc | undefined,
+		dayFilter: string | { $ne: string } | undefined,
+	) => {
+		if (!existing) return false;
+		if (dayFilter === undefined) return true;
+		if (typeof dayFilter === "string") return existing.day === dayFilter;
+		return existing.day !== dayFilter.$ne;
+	};
 
 	const db = {
 		developerNoticeCounter: {
 			async findOneAndUpdate(
-				filter: { chatId: number },
-				update: { $inc: { mediaCount: number } },
+				filter: { chatId: number; day?: string | { $ne: string } },
+				update: {
+					$inc?: { mediaCount: number };
+					$set?: { day: string; mediaCount: number };
+				},
+				options?: { upsert?: boolean },
 			) {
-				const next = (counters.get(filter.chatId) ?? 0) + update.$inc.mediaCount;
-				counters.set(filter.chatId, next);
-				return { value: { chatId: filter.chatId, mediaCount: next } };
+				const existing = counters.get(filter.chatId);
+				if (matchesDay(existing, filter.day) && existing) {
+					const next: FakeCounterDoc = {
+						...existing,
+						...(update.$set && {
+							day: update.$set.day,
+							mediaCount: update.$set.mediaCount,
+						}),
+						...(update.$inc && {
+							mediaCount: existing.mediaCount + update.$inc.mediaCount,
+						}),
+					};
+					counters.set(filter.chatId, next);
+					return { value: structuredClone(next) as DeveloperNoticeCounter };
+				}
+				if (options?.upsert) {
+					if (existing) {
+						const err = new Error("E11000 duplicate key error") as Error & {
+							code: number;
+						};
+						err.code = 11000;
+						throw err;
+					}
+					const created: FakeCounterDoc = {
+						chatId: filter.chatId,
+						day: update.$set?.day ?? (typeof filter.day === "string" ? filter.day : ""),
+						mediaCount: update.$set?.mediaCount ?? update.$inc?.mediaCount ?? 0,
+					};
+					counters.set(filter.chatId, created);
+					return { value: structuredClone(created) as DeveloperNoticeCounter };
+				}
+				return { value: null };
 			},
 			async updateOne(
-				filter: { chatId: number },
+				filter: { chatId: number; day?: string; mediaCount?: { $gt: number } },
 				update: { $inc: { mediaCount: number } },
 			) {
-				const current = counters.get(filter.chatId) ?? 0;
-				if (current > 0) {
-					counters.set(filter.chatId, current + update.$inc.mediaCount);
+				const existing = counters.get(filter.chatId);
+				if (
+					!existing ||
+					(filter.day !== undefined && existing.day !== filter.day) ||
+					(filter.mediaCount?.$gt !== undefined &&
+						!(existing.mediaCount > filter.mediaCount.$gt))
+				) {
+					return { modifiedCount: 0 };
 				}
+				counters.set(filter.chatId, {
+					...existing,
+					mediaCount: existing.mediaCount + update.$inc.mediaCount,
+				});
 				return { modifiedCount: 1 };
 			},
 		},
@@ -95,44 +154,12 @@ function createFakeDb() {
 	};
 }
 
-function createFakeApi(options: {
-	lifeboxId?: number;
-	memberStatus?: "member" | "administrator" | "creator" | "left" | "kicked" | "restricted";
-	isRestrictedMember?: boolean;
-	failGetChat?: boolean;
-	failGetChatMember?: boolean;
-} = {}) {
-	const calls: { method: string; args: unknown[] }[] = [];
-	const api = {
-		async getChat(username: string) {
-			calls.push({ method: "getChat", args: [username] });
-			if (options.failGetChat) throw new Error("getChat failed");
-			return { id: options.lifeboxId ?? 5657936284, type: "private" };
-		},
-		async getChatMember(chatId: number, userId: number) {
-			calls.push({ method: "getChatMember", args: [chatId, userId] });
-			if (options.failGetChatMember) throw new Error("getChatMember failed");
-			const status = options.memberStatus ?? "left";
-			return status === "restricted"
-				? { status, is_member: options.isRestrictedMember ?? false }
-				: { status };
-		},
-	};
-	return { api, calls };
-}
-
-beforeEach(() => {
-	clearDeveloperNoticeCaches();
-});
-
 test("skips private non-guest chats and channels completely", async () => {
 	const { db, counters } = createFakeDb();
-	const { api, calls } = createFakeApi();
 
 	for (const chatType of ["private", "channel"] as const) {
 		const reservation = await reserveDeveloperNotice(
 			{
-				api: api as unknown as CustomContext["api"],
 				chat: { id: 100, type: chatType } as CustomContext["chat"],
 				guestMessage: undefined,
 				from: { id: 1, is_bot: false, first_name: "A" },
@@ -144,16 +171,15 @@ test("skips private non-guest chats and channels completely", async () => {
 	}
 
 	expect(counters.size).toEqual(0);
-	expect(calls).toEqual([]);
 });
 
-test("injects notice on every 30th media in groups without @Lifebox_Robot and emits telemetry", async () => {
-	const { db } = createFakeDb();
-	const { api, calls } = createFakeApi({ memberStatus: "left" });
+test("injects notice on 1st, 30th, and 60th media daily and resets at midnight", async () => {
+	const { db, counters } = createFakeDb();
 	const events: BotTelemetryEvents["developer_notice"][] = [];
+	const dayOneEnd = new Date("2026-12-05T23:59:00Z");
+	const dayTwoStart = new Date("2026-12-06T00:01:00Z");
 
 	const ctx = {
-		api: api as unknown as CustomContext["api"],
 		chat: { id: -1001, type: "supergroup", title: "Media Squad" } as CustomContext["chat"],
 		guestMessage: undefined,
 		from: { id: 77, is_bot: false, first_name: "Alice" },
@@ -165,31 +191,25 @@ test("injects notice on every 30th media in groups without @Lifebox_Robot and em
 		} as unknown as CustomContext["telemetry"],
 	};
 
-	for (let i = 1; i < DEVELOPER_NOTICE_INTERVAL; i++) {
-		const res = await reserveDeveloperNotice(ctx, { autoEnabled: true });
-		expect(res?.callbackData).toEqual(null);
+	const shownCounts: number[] = [];
+	for (let i = 1; i <= DEVELOPER_NOTICE_INTERVAL * 2; i++) {
+		const res = await reserveDeveloperNotice(ctx, { now: dayOneEnd });
+		if (res?.callbackData) {
+			shownCounts.push(i);
+			if (i === 1) {
+				const appended = res.appendTo({ html: "<p>Post</p>" });
+				expect(appended.html).toContain(
+					"See @Lifebox_Public for amazing chat mood tracking. No ads, no subs, 100% free.",
+				);
+				expect(appended.html).toContain(
+					`<cite>Developer Notice <tg-button type="callback_data" data="${res.callbackData}">Dismiss</tg-button></cite>`,
+				);
+			}
+		}
 		await res?.commit();
 	}
-	expect(calls).toEqual([]);
-	expect(events).toEqual([]);
-
-	const thirtieth = await reserveDeveloperNotice(ctx, { autoEnabled: true });
-	expect(thirtieth?.callbackData).toMatch(/^dn:g:[a-z0-9]+$/);
-	expect(calls).toEqual([
-		{ method: "getChat", args: [LIFEBOX_BOT_USERNAME] },
-		{ method: "getChatMember", args: [-1001, 5657936284] },
-	]);
-
-	const appended = thirtieth!.appendTo({ html: "<p>Post</p>" });
-	expect(appended.html).toContain(
-		"See @Lifebox_Public for amazing chat mood tracking. No ads, no subs, 100% free.",
-	);
-	expect(appended.html).toContain(
-		`<cite>Developer Notice <tg-button type="callback_data" data="${thirtieth!.callbackData}">Dismiss</tg-button></cite>`,
-	);
-
-	await thirtieth!.commit();
-	expect(events.length).toEqual(1);
+	expect(shownCounts).toEqual([1, 30, 60]);
+	expect(events.map((e) => e.media_count)).toEqual([1, 30, 60]);
 	expect(events[0]).toMatchObject({
 		notice: DEVELOPER_NOTICE_ID,
 		action: "sent",
@@ -198,70 +218,92 @@ test("injects notice on every 30th media in groups without @Lifebox_Robot and em
 		chat_type: "supergroup",
 		chat_title: "Media Squad",
 		user_id: "77",
-		media_count: 30,
+		media_count: 1,
+		sent_at_ms: dayOneEnd.getTime(),
 	});
-	expect(typeof events[0].sent_at_ms).toEqual("number");
+
+	const nextDayFirst = await reserveDeveloperNotice(ctx, { now: dayTwoStart });
+	expect(nextDayFirst?.callbackData).toMatch(/^dn:g:[a-z0-9]+$/);
+	expect(counters.get(-1001)).toEqual({
+		chatId: -1001,
+		day: "2026-12-06",
+		mediaCount: 1,
+	});
+	await nextDayFirst?.commit();
+	expect(events.map((e) => e.media_count)).toEqual([1, 30, 60, 1]);
+
+	const nextDaySecond = await reserveDeveloperNotice(ctx, { now: dayTwoStart });
+	expect(nextDaySecond?.callbackData).toEqual(null);
+	expect(counters.get(-1001)).toEqual({
+		chatId: -1001,
+		day: "2026-12-06",
+		mediaCount: 2,
+	});
 });
 
-test("skips notice when @Lifebox_Robot is a member or check fails", async () => {
-	for (const cfg of [
-		{ memberStatus: "member" as const },
-		{ memberStatus: "administrator" as const },
-		{ memberStatus: "creator" as const },
-		{ memberStatus: "restricted" as const, isRestrictedMember: true },
-		{ failGetChatMember: true },
-		{ failGetChat: true },
-	]) {
-		clearDeveloperNoticeCaches();
-		const { db, counters } = createFakeDb();
-		counters.set(-2002, DEVELOPER_NOTICE_INTERVAL - 1);
-		const { api } = createFakeApi(cfg);
-		const res = await reserveDeveloperNotice(
-			{
-				api: api as unknown as CustomContext["api"],
-				chat: { id: -2002, type: "supergroup", title: "Has Lifebox" } as CustomContext["chat"],
-				guestMessage: undefined,
-				from: { id: 1, is_bot: false, first_name: "Bob" },
-				db,
-			},
-			{ autoEnabled: true },
-		);
-		expect(res?.callbackData).toEqual(null);
-	}
+test("resets legacy counter documents without day to 1 on first post", async () => {
+	const { db, counters } = createFakeDb();
+	counters.set(-1002, { chatId: -1002, mediaCount: 17 });
+	const now = new Date("2026-12-05T12:00:00Z");
+
+	const res = await reserveDeveloperNotice(
+		{
+			chat: { id: -1002, type: "supergroup", title: "Legacy" } as CustomContext["chat"],
+			guestMessage: undefined,
+			from: { id: 1, is_bot: false, first_name: "A" },
+			db,
+		},
+		{ now },
+	);
+	expect(res?.callbackData).toMatch(/^dn:g:[a-z0-9]+$/);
+	expect(counters.get(-1002)).toEqual({
+		chatId: -1002,
+		day: "2026-12-05",
+		mediaCount: 1,
+	});
 });
 
-test("caches @Lifebox_Robot membership lookups per chat", async () => {
-	const { api, calls } = createFakeApi({ memberStatus: "kicked" });
-	expect(await isLifeboxMember(api as unknown as CustomContext["api"], -100)).toEqual(false);
-	expect(await isLifeboxMember(api as unknown as CustomContext["api"], -100)).toEqual(false);
-	expect(calls.length).toEqual(2);
-});
-
-test("rollback decrements counter and cleans up guest notice so failed 30th media retries on next send", async () => {
+test("rollback decrements same-day counter so failed 1st/30th retries without touching next day", async () => {
 	const { db, counters, notices } = createFakeDb();
-	counters.set(555, DEVELOPER_NOTICE_INTERVAL - 1);
-	const { api } = createFakeApi();
+	const dayOne = new Date("2026-12-05T23:59:59Z");
+	const dayTwo = new Date("2026-12-06T00:00:01Z");
 
 	const ctx = {
-		api: api as unknown as CustomContext["api"],
 		chat: { id: 555, type: "private" } as CustomContext["chat"],
 		guestMessage: { message_id: 1 } as CustomContext["guestMessage"],
 		from: { id: 9, is_bot: false, first_name: "Guest" },
 		db,
 	};
 
-	const first = await reserveDeveloperNotice(ctx, { autoEnabled: true });
+	const first = await reserveDeveloperNotice(ctx, { now: dayOne });
 	expect(first?.callbackData).toMatch(/^dn:q:/);
 	await first!.prepare({ html: "<p>Original</p>" });
 	expect(notices.size).toEqual(1);
 
 	await first!.rollback();
-	expect(counters.get(555)).toEqual(DEVELOPER_NOTICE_INTERVAL - 1);
+	expect(counters.get(555)).toEqual({
+		chatId: 555,
+		day: "2026-12-05",
+		mediaCount: 0,
+	});
 	expect(notices.size).toEqual(0);
 
-	const second = await reserveDeveloperNotice(ctx, { autoEnabled: true });
-	expect(second?.callbackData).toMatch(/^dn:q:/);
-	expect(counters.get(555)).toEqual(DEVELOPER_NOTICE_INTERVAL);
+	const retryFirst = await reserveDeveloperNotice(ctx, { now: dayOne });
+	expect(retryFirst?.callbackData).toMatch(/^dn:q:/);
+	expect(counters.get(555)).toEqual({
+		chatId: 555,
+		day: "2026-12-05",
+		mediaCount: 1,
+	});
+
+	const nextDay = await reserveDeveloperNotice(ctx, { now: dayTwo });
+	expect(nextDay?.callbackData).toMatch(/^dn:q:/);
+	await retryFirst!.rollback();
+	expect(counters.get(555)).toEqual({
+		chatId: 555,
+		day: "2026-12-06",
+		mediaCount: 1,
+	});
 });
 
 test("stripDeveloperNoticeBlocks removes only the developer notice and converts media blocks to InputRichBlock", () => {
@@ -344,6 +386,125 @@ test("stripDeveloperNoticeBlocks removes only the developer notice and converts 
 		blocks: [{ type: "paragraph", text: "Quoted tweet" }],
 		credit: "Some Author",
 	});
+});
+
+test("stripDeveloperNoticeBlocks removes custom emojis and adjacent spacing from blocks", () => {
+	const blocks: RichBlock[] = [
+		{
+			type: "blockquote",
+			blocks: [
+				{
+					type: "paragraph",
+					text: [
+						"r/gaming · ",
+						{
+							type: "custom_emoji",
+							custom_emoji_id: "5875078273775439450",
+							alternative_text: "🔼",
+						},
+						" 1.2k ",
+						{
+							type: "custom_emoji",
+							custom_emoji_id: "5994297722574737553",
+							alternative_text: "💬",
+						},
+						" 45",
+					],
+				},
+			],
+			credit: [
+				{
+					type: "custom_emoji",
+					custom_emoji_id: "5951665890079544884",
+					alternative_text: "✅",
+				},
+				" ",
+				{ type: "url", text: "Author", url: "https://x.com/author" },
+			],
+		},
+		{
+			type: "paragraph",
+			text: [
+				{
+					type: "custom_emoji",
+					custom_emoji_id: "5454400924510334242",
+					alternative_text: "🕊",
+				},
+				" ",
+				{
+					type: "text_mention",
+					text: "Artem",
+					user: { id: 1, is_bot: false, first_name: "Artem" },
+				},
+				" shared ",
+				{ type: "url", text: "this video", url: "https://instagram.com/reel/1" },
+			],
+		},
+		{
+			type: "blockquote",
+			blocks: [{ type: "paragraph", text: "Notice body" }],
+			credit: [
+				"Developer Notice ",
+				{
+					type: "button",
+					button: { text: "Dismiss", callback_data: "dn:g:abc123" },
+				},
+			],
+		},
+	];
+
+	const stripped = stripDeveloperNoticeBlocks(blocks);
+	expect(stripped.removed).toEqual(true);
+	expect(stripped.blocks).toEqual([
+		{
+			type: "blockquote",
+			blocks: [{ type: "paragraph", text: ["r/gaming · ", "1.2k ", "45"] }],
+			credit: { type: "url", text: "Author", url: "https://x.com/author" },
+		},
+		{
+			type: "paragraph",
+			text: [
+				{
+					type: "text_mention",
+					text: "Artem",
+					user: { id: 1, is_bot: false, first_name: "Artem" },
+				},
+				" shared ",
+				{ type: "url", text: "this video", url: "https://instagram.com/reel/1" },
+			],
+		},
+	]);
+
+	expect(
+		stripCustomEmojiFromRichText([
+			"Tail ",
+			{
+				type: "custom_emoji",
+				custom_emoji_id: "1",
+				alternative_text: "🕊",
+			},
+		]),
+	).toEqual("Tail");
+});
+
+test("stripCustomEmojiFromHtml removes tg-emoji tags cleanly", () => {
+	expect(
+		stripCustomEmojiFromHtml(
+			'<p><tg-emoji emoji-id="5454400924510334242">📸</tg-emoji> <a href="tg://user?id=1">Artem</a> shared <a href="https://example.com">this video</a></p>',
+		),
+	).toEqual(
+		'<p><a href="tg://user?id=1">Artem</a> shared <a href="https://example.com">this video</a></p>',
+	);
+	expect(
+		stripCustomEmojiFromHtml(
+			'<p>r/gaming · <tg-emoji emoji-id="5875078273775439450">🔼</tg-emoji> 1.2k <tg-emoji emoji-id="5994297722574737553">💬</tg-emoji> 45</p>',
+		),
+	).toEqual("<p>r/gaming · 1.2k 45</p>");
+	expect(
+		stripCustomEmojiFromHtml(
+			'<p>Tail <tg-emoji emoji-id="1">🕊</tg-emoji></p>',
+		),
+	).toEqual("<p>Tail</p>");
 });
 
 test("developerNoticeController dismisses group notice, strips only quote, and records dismiss speed", async () => {
@@ -432,7 +593,7 @@ test("developerNoticeController dismisses guest notice once and ignores duplicat
 	const { db, notices } = createFakeDb();
 	const sentAt = new Date(Date.now() - 1500);
 	const cleanMessage: InputRichMessageWithoutUpload = {
-		html: '<video src="tg://video?id=media_0"/>\n<p>Credit</p>',
+		html: '<video src="tg://video?id=media_0"/>\n<p><tg-emoji emoji-id="5454400924510334242">📸</tg-emoji> Credit</p>',
 		media: [{ id: "media_0", media: { type: "video", media: "file-123" } }],
 	};
 	notices.set("abc123XYZ", {
@@ -480,7 +641,15 @@ test("developerNoticeController dismisses guest notice once and ignores duplicat
 	await developerNoticeController.middleware()(makeCtx(), async () => {});
 	await developerNoticeController.middleware()(makeCtx(), async () => {});
 
-	expect(inlineEdits).toEqual([{ id: "inline-msg-42", content: cleanMessage }]);
+	expect(inlineEdits).toEqual([
+		{
+			id: "inline-msg-42",
+			content: {
+				html: '<video src="tg://video?id=media_0"/>\n<p>Credit</p>',
+				media: [{ id: "media_0", media: { type: "video", media: "file-123" } }],
+			},
+		},
+	]);
 	expect(answers.length).toEqual(2);
 	expect(events.length).toEqual(1);
 	expect(events[0]).toMatchObject({
@@ -495,14 +664,12 @@ test("developerNoticeController dismisses guest notice once and ignores duplicat
 	expect(events[0].dismiss_delay_ms).toBeGreaterThanOrEqual(1400);
 });
 
-test("downloadMatchedUrl does not auto-inject developer notice while auto is disabled", async () => {
+test("downloadMatchedUrl auto-injects developer notice on first daily post and skips second", async () => {
 	const url = "https://x.com/example/status/dev-notice-e2e";
 	setCachedMedia(url, { kind: "image", fileId: "cached-img-1" });
 	try {
 		const { db, counters, notices } = createFakeDb();
-		counters.set(-100777, DEVELOPER_NOTICE_INTERVAL - 1);
-		counters.set(888, DEVELOPER_NOTICE_INTERVAL - 1);
-		const { api, calls } = createFakeApi({ memberStatus: "left" });
+		const today = formatNoticeDay(new Date());
 		const sentGroupHtml: string[] = [];
 		const sentGuestHtml: string[] = [];
 		const noticeEvents: BotTelemetryEvents["developer_notice"][] = [];
@@ -520,28 +687,30 @@ test("downloadMatchedUrl does not auto-inject developer notice while auto is dis
 			},
 		};
 
-		const groupSent = await downloadMatchedUrl(
-			{
-				api,
-				db,
-				chat: { id: -100777, type: "supergroup", title: "Test Chat" },
-				from: { id: 42, is_bot: false, first_name: "Alice" },
-				i18n,
-				telemetry,
-				replyWithRichMessage(msg: InputRichMessage) {
-					sentGroupHtml.push(msg.html ?? "");
-					return Promise.resolve({ message_id: 1 });
-				},
-			} as unknown as CustomContext,
-			url,
-			{ type: "twitter", match: /x\.com/ },
-		);
-		expect(groupSent).toEqual(true);
-		expect(sentGroupHtml[0]).not.toContain("Developer Notice");
+		const groupCtx = {
+			db,
+			chat: { id: -100777, type: "supergroup", title: "Test Chat" },
+			from: { id: 42, is_bot: false, first_name: "Alice" },
+			i18n,
+			telemetry,
+			replyWithRichMessage(msg: InputRichMessage) {
+				sentGroupHtml.push(msg.html ?? "");
+				return Promise.resolve({ message_id: 1 });
+			},
+		} as unknown as CustomContext;
+
+		expect(
+			await downloadMatchedUrl(groupCtx, url, { type: "twitter", match: /x\.com/ }),
+		).toEqual(true);
+		expect(sentGroupHtml[0]).toContain("<cite>Developer Notice <tg-button");
+
+		expect(
+			await downloadMatchedUrl(groupCtx, url, { type: "twitter", match: /x\.com/ }),
+		).toEqual(true);
+		expect(sentGroupHtml[1]).not.toContain("Developer Notice");
 
 		const guestSent = await downloadMatchedUrl(
 			{
-				api,
 				db,
 				chat: { id: 888, type: "private" },
 				guestMessage: { message_id: 2 },
@@ -559,12 +728,22 @@ test("downloadMatchedUrl does not auto-inject developer notice while auto is dis
 			{ type: "twitter", match: /x\.com/ },
 		);
 		expect(guestSent).toEqual(true);
-		expect(sentGuestHtml[0]).not.toContain("Developer Notice");
-		expect(notices.size).toEqual(0);
-		expect(counters.get(-100777)).toEqual(DEVELOPER_NOTICE_INTERVAL - 1);
-		expect(counters.get(888)).toEqual(DEVELOPER_NOTICE_INTERVAL - 1);
-		expect(calls).toEqual([]);
-		expect(noticeEvents).toEqual([]);
+		expect(sentGuestHtml[0]).toContain("<cite>Developer Notice <tg-button");
+		expect(notices.size).toEqual(1);
+		expect(counters.get(-100777)).toEqual({
+			chatId: -100777,
+			day: today,
+			mediaCount: 2,
+		});
+		expect(counters.get(888)).toEqual({
+			chatId: 888,
+			day: today,
+			mediaCount: 1,
+		});
+		expect(noticeEvents.map((e) => `${e.mode}:${e.media_count}`)).toEqual([
+			"group:1",
+			"guest:1",
+		]);
 	} finally {
 		deleteCachedMedia(url);
 	}
@@ -575,7 +754,6 @@ test("link a flag forces developer notice immediately without incrementing regul
 	setCachedMedia(url, { kind: "image", fileId: "cached-img-force" });
 	try {
 		const { db, counters, notices } = createFakeDb();
-		const { api, calls } = createFakeApi({ memberStatus: "member" });
 		const sentGroupHtml: string[] = [];
 		const sentGuestHtml: string[] = [];
 		const noticeEvents: BotTelemetryEvents["developer_notice"][] = [];
@@ -599,7 +777,6 @@ test("link a flag forces developer notice immediately without incrementing regul
 
 		const groupSent = await downloadMatchedUrl(
 			{
-				api,
 				db,
 				chat: { id: -100999, type: "supergroup", title: "Force Test" },
 				from: { id: 42, is_bot: false, first_name: "Alice" },
@@ -618,11 +795,9 @@ test("link a flag forces developer notice immediately without incrementing regul
 		expect(groupSent).toEqual(true);
 		expect(sentGroupHtml[0]).toContain("<cite>Developer Notice <tg-button");
 		expect(counters.size).toEqual(0);
-		expect(calls).toEqual([]);
 
 		const guestSent = await downloadMatchedUrl(
 			{
-				api,
 				db,
 				chat: { id: 777, type: "private" },
 				guestMessage: { message_id: 2 },

@@ -30,6 +30,7 @@ export type UserSettings = {
 
 export type DeveloperNoticeCounter = {
 	chatId: number;
+	day: string;
 	mediaCount: number;
 };
 
