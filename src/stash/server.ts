@@ -106,7 +106,7 @@ export async function createStashHandler(
 	const secret = Bun.env.STASH_TELEGRAM_CLIENT_SECRET?.trim();
 	const auth = new StashAuth(mongo, origin, id, secret);
 	const chats = new StashChats(database, bot, Number(Bun.env.CACHE_CHAT_ID));
-	const shares = new StashShares(mongo, chats, bot, i18n);
+	const shares = new StashShares(mongo, chats, bot, i18n, database);
 	await Promise.all([auth.init(), shares.init()]);
 
 	return async (request: Request): Promise<Response> => {

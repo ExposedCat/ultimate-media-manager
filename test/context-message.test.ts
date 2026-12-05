@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 
 import {
 	type MessageLike,
+	commentsAfterUrl,
 	findFirstMatchedUrlSource,
+	forceAdAfterUrl,
 	isStandaloneUrlMessage,
 	shouldIgnoreForwardedMessage,
 } from "../src/services/context-message.ts";
@@ -63,6 +65,24 @@ test("cleanup preserves other text, links, invalid counts and unsupported counts
 	const instagram = "https://www.instagram.com/p/abc/";
 	expect(isStandaloneUrlMessage({ text: instagram }, instagram)).toEqual(true);
 	expect(isStandaloneUrlMessage({ text: `${instagram} 5` }, instagram)).toEqual(false);
+	expect(isStandaloneUrlMessage({ text: `${instagram} a` }, instagram)).toEqual(true);
+	expect(isStandaloneUrlMessage({ text: `${url} a` }, url)).toEqual(true);
+	expect(isStandaloneUrlMessage({ text: `${url} 5 a` }, url)).toEqual(true);
+	expect(isStandaloneUrlMessage({ text: `${url} a 5` }, url)).toEqual(true);
+	expect(isStandaloneUrlMessage({ text: `${url} a funny video` }, url)).toEqual(false);
+});
+
+test("forceAdAfterUrl detects trailing a flag with optional comment count without false positives", () => {
+	const url = "https://x.com/example/status/123";
+	expect(forceAdAfterUrl(textMessage(`${url} a`, [url]), url)).toEqual(true);
+	expect(forceAdAfterUrl(textMessage(`@ummrobot ${url} a`, [url]), url)).toEqual(true);
+	expect(forceAdAfterUrl(textMessage(`${url} 5 a`, [url]), url)).toEqual(true);
+	expect(forceAdAfterUrl(textMessage(`${url} a 5`, [url]), url)).toEqual(true);
+	expect(commentsAfterUrl(textMessage(`${url} 5 a`, [url]), url)).toEqual(5);
+	expect(commentsAfterUrl(textMessage(`${url} a 5`, [url]), url)).toEqual(5);
+	expect(forceAdAfterUrl(textMessage(`${url} a funny video`, [url]), url)).toEqual(false);
+	expect(forceAdAfterUrl(textMessage(`${url} abc`, [url]), url)).toEqual(false);
+	expect(forceAdAfterUrl(textMessage(`${url}a`, [url]), url)).toEqual(false);
 });
 
 test("matched URL selection prefers the triggering message", () => {

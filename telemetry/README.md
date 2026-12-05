@@ -17,6 +17,10 @@ displays two decimal places and puts its recomputed TOTAL row first.
 | [Unique users](queries/unique-users.sql) | Timeseries | Distinct requesting Telegram users per bucket and platform, plus a deduplicated total. |
 | [Unique downloads](queries/unique-downloads.sql) | Timeseries | Distinct `(user.id, url)` pairs per bucket and platform, plus a deduplicated total. |
 | [All-time summary](queries/all-time-summary.sql) | Table | Median and average bucket counts for unique users and downloads, per platform and TOTAL. |
+| [Developer notice over time](queries/developer-notice-over-time.sql) | Timeseries | Sent and dismissed Lifebox developer notices per `$bucket`, split by `mode:action` (`group`/`guest`). |
+| [Developer notice by chat](queries/developer-notice-by-chat.sql) | Table | Per-chat sent count, dismissed count, dismiss rate, and min/median/p90/avg dismiss speed (seconds). |
+| [Developer notice dismiss speed](queries/developer-notice-dismiss-speed.sql) | Table / Bar | Distribution of dismiss latency across time-to-dismiss buckets (`< 5s` through `> 24h`), split by mode. |
+| [Developer notice summary](queries/developer-notice-summary.sql) | Table | Overall and per-mode totals, unique chats, dismiss rate, and dismiss latency quantiles. |
 
 The original supplied [Usage query](queries/usage.sql) is retained separately.
 [Users by platform](queries/unique-users-by-platform.sql) and

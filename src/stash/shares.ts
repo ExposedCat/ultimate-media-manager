@@ -1,6 +1,8 @@
 import type { I18n } from "@grammyjs/i18n";
+import { logs } from "@opentelemetry/api-logs";
 import { type Collection, type Db, ObjectId } from "mongodb";
 import { DEFAULT_SETTINGS } from "../services/chat.ts";
+import type { Database } from "../types/database.ts";
 import type { Bot } from "../types/telegram.ts";
 import type { StashAccount } from "./auth.ts";
 import type { StashChats } from "./chats.ts";
@@ -38,6 +40,7 @@ export class StashShares {
 		private readonly chats: StashChats,
 		private readonly bot: Bot,
 		private readonly i18n: I18n,
+		private readonly database?: Database,
 	) {
 		this.shares = db.collection("stashShares");
 		this.receipts = db.collection("stashShareReceipts");
@@ -238,11 +241,23 @@ export class StashShares {
 			}
 			const record = destination.settings;
 			const settings = { ...DEFAULT_SETTINGS, ...record.settings };
+			const logger = logs.getLogger("grammyjs-opentelemetry");
 			await sendSelection(
 				{
 					api: this.bot.api,
 					chat: destination.info,
 					guestMessage: undefined,
+					db: this.database,
+					from: {
+						id: account.id,
+						is_bot: false,
+						first_name: account.name,
+					},
+					telemetry: {
+						event(eventName, attributes) {
+							logger.emit({ eventName, attributes });
+						},
+					} as NonNullable<Parameters<typeof sendSelection>[0]["telemetry"]>,
 					objects: {
 						chat: "chatId" in record ? { ...record, settings } : null,
 						user: "userId" in record ? { ...record, settings } : null,

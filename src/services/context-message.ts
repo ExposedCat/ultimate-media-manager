@@ -63,18 +63,21 @@ export function extractUrlsFromMessage(message?: MessageLike | null) {
 	return urls;
 }
 
-/** A bare URL may also include the comment count supported by its source. */
+/** A bare URL may also include an ad flag and/or the comment count supported by its source. */
 export function isStandaloneUrlMessage(message: MessageLike, url: string) {
 	const text = getMessageText(message);
 	if (text === url) return true;
 	if (!text.startsWith(url)) return false;
 
+	const suffix = text.slice(url.length);
+	if (/^[ \t]+a\s*$/.test(suffix)) return true;
+
 	const { type } = matchInput(url);
 	if (type !== "twitter" && type !== "threads" && type !== "reddit")
 		return false;
 
-	const suffix = text.slice(url.length);
-	return /^[ \t]+\d+\s*$/.test(suffix) && Number.isSafeInteger(Number(suffix));
+	const match = suffix.match(/^[ \t]+(?:a[ \t]+(\d+)|(\d+)(?:[ \t]+a)?)\s*$/);
+	return Boolean(match && Number.isSafeInteger(Number(match[1] ?? match[2])));
 }
 
 export function shouldIgnoreForwardedMessage(
@@ -136,11 +139,10 @@ export function isBotMentioned(
 	});
 }
 
-/** Read a nonnegative integer immediately after this link, including text links. */
-export function commentsAfterUrl(
+function suffixAfterUrl(
 	message: MessageLike | null | undefined,
 	url: string,
-): number {
+): string | null {
 	const text = getMessageText(message);
 	const entity = getMessageEntities(message).find(
 		(entity) =>
@@ -150,11 +152,31 @@ export function commentsAfterUrl(
 				extractEntityText(message, entity) === url),
 	);
 	const start = entity ? entity.offset : text.indexOf(url);
-	if (start < 0) return 0;
+	if (start < 0) return null;
 	const end = entity ? entity.offset + entity.length : start + url.length;
-	const match = text
-		.slice(end)
-		.match(/^[ \t]+(\d+)(?=$|[\s,;!?)\]}`]|\.(?!\d))/);
+	return text.slice(end);
+}
+
+/** Read a nonnegative integer immediately after this link, including text links. */
+export function commentsAfterUrl(
+	message: MessageLike | null | undefined,
+	url: string,
+): number {
+	const suffix = suffixAfterUrl(message, url);
+	if (suffix === null) return 0;
+	const match = suffix.match(
+		/^[ \t]+(?:a[ \t]+)?(\d+)(?=$|[\s,;!?)\]}`]|\.(?!\d))/,
+	);
 	const value = match ? Number(match[1]) : 0;
 	return Number.isSafeInteger(value) ? value : 0;
+}
+
+/** Detect the trailing `a` flag after a link that forces a developer notice. */
+export function forceAdAfterUrl(
+	message: MessageLike | null | undefined,
+	url: string,
+): boolean {
+	const suffix = suffixAfterUrl(message, url);
+	if (suffix === null) return false;
+	return /^[ \t]+(?:(?:\d+[ \t]+)?a|a[ \t]+\d+)\s*$/.test(suffix);
 }

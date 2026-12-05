@@ -1,3 +1,4 @@
+import type { InputRichMessageWithoutUpload } from "grammy/types";
 import type { Collection } from "mongodb";
 
 export type Settings = {
@@ -27,7 +28,24 @@ export type UserSettings = {
 	settings: Settings;
 };
 
+export type DeveloperNoticeCounter = {
+	chatId: number;
+	mediaCount: number;
+};
+
+export type DeveloperNoticeRecord = {
+	_id: string;
+	chatId: number;
+	chatType: string;
+	mode: "group" | "guest";
+	sentAt: Date;
+	dismissedAt?: Date;
+	cleanMessage: InputRichMessageWithoutUpload;
+};
+
 export type Database = {
 	chat: Collection<Chat>;
 	userSettings: Collection<UserSettings>;
+	developerNoticeCounter: Collection<DeveloperNoticeCounter>;
+	developerNotice: Collection<DeveloperNoticeRecord>;
 };

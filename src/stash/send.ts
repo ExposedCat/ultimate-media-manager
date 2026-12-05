@@ -1,6 +1,7 @@
 import { GrammyError, HttpError } from "grammy";
 import type { PostCaptionMeta } from "../services/caption.ts";
 import { commentSections } from "../services/comment-sections.ts";
+import { reserveDeveloperNotice } from "../services/developer-notice.ts";
 import {
 	attributionMediaKind,
 	buildDownloadResponseBaseText,
@@ -22,8 +23,9 @@ import type { ShareRequest } from "./selection.ts";
 
 type Context = Pick<
 	DownloadContext,
-	"chat" | "guestMessage" | "objects" | "i18n" | "api"
->;
+	"chat" | "guestMessage" | "objects" | "i18n" | "api" | "db" | "telemetry"
+> &
+	Partial<Pick<DownloadContext, "from">>;
 type Selected = { url: string; data: RichMessageData<string> };
 
 export class UnconfirmedDelivery extends Error {}
@@ -127,14 +129,24 @@ export async function sendSelection(
 			data.baseHtml = credit(data.metadata);
 			data.baseHtmlWithoutComments = credit({ ...data.metadata, comments: [] });
 		}
+		const notice = await reserveDeveloperNotice({
+			...ctx,
+			from: ctx.from,
+		});
 		try {
 			await sendLinkPosts(
 				roots.map((post) => post.data),
-				(message) => ctx.api.sendRichMessage(request.chatId, message),
+				(message) =>
+					ctx.api.sendRichMessage(
+						request.chatId,
+						notice ? notice.appendTo(message) : message,
+					),
 				roots.some(({ data }) => Boolean(data.metadata?.comments?.length)),
 			);
+			await notice?.commit();
 			return;
 		} catch (error) {
+			await notice?.rollback();
 			if (
 				error instanceof HttpError ||
 				(error instanceof GrammyError && error.error_code >= 500)

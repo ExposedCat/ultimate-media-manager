@@ -6,6 +6,7 @@ import { Bot as TelegramBot, session } from "grammy";
 
 import { channelPostController } from "../controllers/channel-post.ts";
 import { contextMessageController } from "../controllers/context-message.ts";
+import { developerNoticeController } from "../controllers/developer-notice.ts";
 import { downloadController } from "../controllers/download.ts";
 import { mediaDownloadController } from "../controllers/media-download.ts";
 import { settingsController } from "../controllers/settings.ts";
@@ -112,6 +113,7 @@ export function setupControllers(bot: Bot) {
 
 	bot.use(startController);
 	bot.use(settingsController);
+	bot.use(developerNoticeController);
 
 	bot.use(mediaDownloadController);
 }

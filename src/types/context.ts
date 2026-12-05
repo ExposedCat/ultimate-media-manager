@@ -33,6 +33,18 @@ export type BotTelemetryEvents = {
 		url: string;
 		result: boolean;
 	};
+	developer_notice: {
+		notice: string;
+		action: "sent" | "dismissed";
+		mode: "group" | "guest";
+		chat_id: string;
+		chat_type: string;
+		chat_title?: string;
+		user_id?: string;
+		media_count?: number;
+		sent_at_ms: number;
+		dismiss_delay_ms?: number;
+	};
 };
 
 export type CustomContext = Context &
@@ -57,4 +69,4 @@ export type DownloadContext = DownloadSettingsContext &
 		| "replyWithRichMessage"
 		| "answerGuestQuery"
 	> &
-	Partial<Pick<CustomContext, "telemetry">>;
+	Partial<Pick<CustomContext, "telemetry" | "db">>;
