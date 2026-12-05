@@ -11,6 +11,7 @@ import type { BotTelemetryEvents, DownloadContext } from "../types/context.ts";
 
 export const DEVELOPER_NOTICE_ID = "lifebox";
 export const DEVELOPER_NOTICE_INTERVAL = 30;
+export const DEVELOPER_NOTICE_AUTO_ENABLED = false;
 export const LIFEBOX_BOT_USERNAME = "@Lifebox_Robot";
 export const DEVELOPER_NOTICE_CALLBACK_PATTERN = /^dn:(g|q):([A-Za-z0-9_-]+)$/;
 
@@ -374,12 +375,13 @@ export function emitDeveloperNoticeTelemetry(
 
 export async function reserveDeveloperNotice(
 	ctx: DeveloperNoticeContext,
-	options: { force?: boolean } = {},
+	options: { force?: boolean; autoEnabled?: boolean } = {},
 ): Promise<DeveloperNoticeReservation | null> {
 	const chat = ctx.chat;
 	const db = ctx.db;
 	const force = options.force === true;
-	if (!chat || (!db && !force)) return null;
+	const autoEnabled = options.autoEnabled ?? DEVELOPER_NOTICE_AUTO_ENABLED;
+	if (!chat || (!force && !autoEnabled) || (!db && !force)) return null;
 
 	const isGuest = Boolean(ctx.guestMessage);
 	const isGroup =

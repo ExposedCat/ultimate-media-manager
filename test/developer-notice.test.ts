@@ -130,13 +130,16 @@ test("skips private non-guest chats and channels completely", async () => {
 	const { api, calls } = createFakeApi();
 
 	for (const chatType of ["private", "channel"] as const) {
-		const reservation = await reserveDeveloperNotice({
-			api: api as unknown as CustomContext["api"],
-			chat: { id: 100, type: chatType } as CustomContext["chat"],
-			guestMessage: undefined,
-			from: { id: 1, is_bot: false, first_name: "A" },
-			db,
-		});
+		const reservation = await reserveDeveloperNotice(
+			{
+				api: api as unknown as CustomContext["api"],
+				chat: { id: 100, type: chatType } as CustomContext["chat"],
+				guestMessage: undefined,
+				from: { id: 1, is_bot: false, first_name: "A" },
+				db,
+			},
+			{ autoEnabled: true },
+		);
 		expect(reservation).toEqual(null);
 	}
 
@@ -163,14 +166,14 @@ test("injects notice on every 30th media in groups without @Lifebox_Robot and em
 	};
 
 	for (let i = 1; i < DEVELOPER_NOTICE_INTERVAL; i++) {
-		const res = await reserveDeveloperNotice(ctx);
+		const res = await reserveDeveloperNotice(ctx, { autoEnabled: true });
 		expect(res?.callbackData).toEqual(null);
 		await res?.commit();
 	}
 	expect(calls).toEqual([]);
 	expect(events).toEqual([]);
 
-	const thirtieth = await reserveDeveloperNotice(ctx);
+	const thirtieth = await reserveDeveloperNotice(ctx, { autoEnabled: true });
 	expect(thirtieth?.callbackData).toMatch(/^dn:g:[a-z0-9]+$/);
 	expect(calls).toEqual([
 		{ method: "getChat", args: [LIFEBOX_BOT_USERNAME] },
@@ -213,13 +216,16 @@ test("skips notice when @Lifebox_Robot is a member or check fails", async () => 
 		const { db, counters } = createFakeDb();
 		counters.set(-2002, DEVELOPER_NOTICE_INTERVAL - 1);
 		const { api } = createFakeApi(cfg);
-		const res = await reserveDeveloperNotice({
-			api: api as unknown as CustomContext["api"],
-			chat: { id: -2002, type: "supergroup", title: "Has Lifebox" } as CustomContext["chat"],
-			guestMessage: undefined,
-			from: { id: 1, is_bot: false, first_name: "Bob" },
-			db,
-		});
+		const res = await reserveDeveloperNotice(
+			{
+				api: api as unknown as CustomContext["api"],
+				chat: { id: -2002, type: "supergroup", title: "Has Lifebox" } as CustomContext["chat"],
+				guestMessage: undefined,
+				from: { id: 1, is_bot: false, first_name: "Bob" },
+				db,
+			},
+			{ autoEnabled: true },
+		);
 		expect(res?.callbackData).toEqual(null);
 	}
 });
@@ -244,7 +250,7 @@ test("rollback decrements counter and cleans up guest notice so failed 30th medi
 		db,
 	};
 
-	const first = await reserveDeveloperNotice(ctx);
+	const first = await reserveDeveloperNotice(ctx, { autoEnabled: true });
 	expect(first?.callbackData).toMatch(/^dn:q:/);
 	await first!.prepare({ html: "<p>Original</p>" });
 	expect(notices.size).toEqual(1);
@@ -253,7 +259,7 @@ test("rollback decrements counter and cleans up guest notice so failed 30th medi
 	expect(counters.get(555)).toEqual(DEVELOPER_NOTICE_INTERVAL - 1);
 	expect(notices.size).toEqual(0);
 
-	const second = await reserveDeveloperNotice(ctx);
+	const second = await reserveDeveloperNotice(ctx, { autoEnabled: true });
 	expect(second?.callbackData).toMatch(/^dn:q:/);
 	expect(counters.get(555)).toEqual(DEVELOPER_NOTICE_INTERVAL);
 });
@@ -489,14 +495,14 @@ test("developerNoticeController dismisses guest notice once and ignores duplicat
 	expect(events[0].dismiss_delay_ms).toBeGreaterThanOrEqual(1400);
 });
 
-test("downloadMatchedUrl injects developer notice on 30th media for group and guest mode", async () => {
+test("downloadMatchedUrl does not auto-inject developer notice while auto is disabled", async () => {
 	const url = "https://x.com/example/status/dev-notice-e2e";
 	setCachedMedia(url, { kind: "image", fileId: "cached-img-1" });
 	try {
 		const { db, counters, notices } = createFakeDb();
 		counters.set(-100777, DEVELOPER_NOTICE_INTERVAL - 1);
 		counters.set(888, DEVELOPER_NOTICE_INTERVAL - 1);
-		const { api } = createFakeApi({ memberStatus: "left" });
+		const { api, calls } = createFakeApi({ memberStatus: "left" });
 		const sentGroupHtml: string[] = [];
 		const sentGuestHtml: string[] = [];
 		const noticeEvents: BotTelemetryEvents["developer_notice"][] = [];
@@ -531,7 +537,7 @@ test("downloadMatchedUrl injects developer notice on 30th media for group and gu
 			{ type: "twitter", match: /x\.com/ },
 		);
 		expect(groupSent).toEqual(true);
-		expect(sentGroupHtml[0]).toContain("<cite>Developer Notice <tg-button");
+		expect(sentGroupHtml[0]).not.toContain("Developer Notice");
 
 		const guestSent = await downloadMatchedUrl(
 			{
@@ -553,14 +559,12 @@ test("downloadMatchedUrl injects developer notice on 30th media for group and gu
 			{ type: "twitter", match: /x\.com/ },
 		);
 		expect(guestSent).toEqual(true);
-		expect(sentGuestHtml[0]).toContain("<cite>Developer Notice <tg-button");
-		expect(notices.size).toEqual(1);
-		const storedGuest = [...notices.values()][0];
-		expect(storedGuest.cleanMessage.html).not.toContain("Developer Notice");
-		expect(noticeEvents.map((e) => `${e.mode}:${e.action}`)).toEqual([
-			"group:sent",
-			"guest:sent",
-		]);
+		expect(sentGuestHtml[0]).not.toContain("Developer Notice");
+		expect(notices.size).toEqual(0);
+		expect(counters.get(-100777)).toEqual(DEVELOPER_NOTICE_INTERVAL - 1);
+		expect(counters.get(888)).toEqual(DEVELOPER_NOTICE_INTERVAL - 1);
+		expect(calls).toEqual([]);
+		expect(noticeEvents).toEqual([]);
 	} finally {
 		deleteCachedMedia(url);
 	}
