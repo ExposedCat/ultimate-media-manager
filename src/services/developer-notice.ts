@@ -1,3 +1,4 @@
+import { Database as SqliteDatabase } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
 import type {
 	InputRichBlock,
@@ -15,6 +16,82 @@ export const DEVELOPER_NOTICE_ID = "lifebox";
 export const DEVELOPER_NOTICE_INTERVAL = 30;
 export const DEVELOPER_NOTICE_AUTO_ENABLED = true;
 export const DEVELOPER_NOTICE_CALLBACK_PATTERN = /^dn:(g|q):([A-Za-z0-9_-]+)$/;
+
+const LIFEBOX_GROUPS_CACHE_TTL_MS = 5 * 60_000;
+const LIFEBOX_GROUPS_ERROR_TTL_MS = 60_000;
+
+type LifeboxGroupsCache = {
+	path: string;
+	groupIds: Set<number> | null;
+	expiresAt: number;
+};
+
+let lifeboxGroupsCache: LifeboxGroupsCache | null = null;
+
+export function clearLifeboxGroupsCache() {
+	lifeboxGroupsCache = null;
+}
+
+function readLifeboxGroupIds(sqlitePath: string): Set<number> {
+	const sqlite = new SqliteDatabase(sqlitePath, { readonly: true });
+	try {
+		sqlite.run("PRAGMA query_only = ON");
+		sqlite.run("PRAGMA busy_timeout = 2000");
+		const rows = sqlite
+			.query<{ group_id: number }, []>("SELECT group_id FROM groups")
+			.all();
+		return new Set(rows.map((row) => row.group_id));
+	} finally {
+		sqlite.close();
+	}
+}
+
+export function isLifeboxChat(
+	chatId: number,
+	options: { lifeboxSqlitePath?: string; now?: number } = {},
+): boolean {
+	const sqlitePath =
+		options.lifeboxSqlitePath ??
+		(Bun.env.LIFEBOX_SQLITE_PATH?.trim() || undefined);
+	if (!sqlitePath) return false;
+
+	const now = options.now ?? Date.now();
+	if (
+		lifeboxGroupsCache &&
+		lifeboxGroupsCache.path === sqlitePath &&
+		now < lifeboxGroupsCache.expiresAt
+	) {
+		return (
+			lifeboxGroupsCache.groupIds === null ||
+			lifeboxGroupsCache.groupIds.has(chatId)
+		);
+	}
+
+	const previous =
+		lifeboxGroupsCache?.path === sqlitePath
+			? lifeboxGroupsCache.groupIds
+			: null;
+	try {
+		const groupIds = readLifeboxGroupIds(sqlitePath);
+		lifeboxGroupsCache = {
+			path: sqlitePath,
+			groupIds,
+			expiresAt: now + LIFEBOX_GROUPS_CACHE_TTL_MS,
+		};
+		return groupIds.has(chatId);
+	} catch (error) {
+		console.warn("[DeveloperNotice] Failed to read Lifebox groups database", {
+			sqlitePath,
+			error,
+		});
+		lifeboxGroupsCache = {
+			path: sqlitePath,
+			groupIds: previous,
+			expiresAt: now + LIFEBOX_GROUPS_ERROR_TTL_MS,
+		};
+		return previous === null || previous.has(chatId);
+	}
+}
 
 export function formatNoticeDay(date: Date): string {
 	return date.toISOString().slice(0, 10);
@@ -481,7 +558,12 @@ async function incrementDailyMediaCounter(
 
 export async function reserveDeveloperNotice(
 	ctx: DeveloperNoticeContext,
-	options: { force?: boolean; autoEnabled?: boolean; now?: Date } = {},
+	options: {
+		force?: boolean;
+		autoEnabled?: boolean;
+		now?: Date;
+		lifeboxSqlitePath?: string;
+	} = {},
 ): Promise<DeveloperNoticeReservation | null> {
 	const chat = ctx.chat;
 	const db = ctx.db;
@@ -490,13 +572,24 @@ export async function reserveDeveloperNotice(
 	if (!chat || (!force && !autoEnabled) || (!db && !force)) return null;
 
 	const isGuest = Boolean(ctx.guestMessage);
-	const isGroup =
-		!isGuest && (chat.type === "group" || chat.type === "supergroup");
+	const isGroupChat = chat.type === "group" || chat.type === "supergroup";
+	const isGroup = !isGuest && isGroupChat;
 	if (!force && !isGuest && !isGroup) return null;
 	if (force && chat.type === "channel") return null;
 
 	const mode: DeveloperNoticeMode = isGuest ? "guest" : "group";
 	const now = options.now ?? new Date();
+	if (
+		!force &&
+		isGroupChat &&
+		isLifeboxChat(chat.id, {
+			lifeboxSqlitePath: options.lifeboxSqlitePath,
+			now: now.getTime(),
+		})
+	) {
+		return null;
+	}
+
 	const day = formatNoticeDay(now);
 	let mediaCount: number | undefined;
 	let rollbackCounter: () => Promise<void> = async () => {};

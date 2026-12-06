@@ -1,4 +1,8 @@
-import { expect, test } from "bun:test";
+import { Database as SqliteDatabase } from "bun:sqlite";
+import { beforeEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type {
 	InputRichMessage,
 	InputRichMessageWithoutUpload,
@@ -10,7 +14,9 @@ import { developerNoticeController } from "../src/controllers/developer-notice.t
 import {
 	DEVELOPER_NOTICE_ID,
 	DEVELOPER_NOTICE_INTERVAL,
+	clearLifeboxGroupsCache,
 	formatNoticeDay,
+	isLifeboxChat,
 	parseDeveloperNoticeCallback,
 	reserveDeveloperNotice,
 	stripCustomEmojiFromHtml,
@@ -153,6 +159,10 @@ function createFakeDb() {
 		notices,
 	};
 }
+
+beforeEach(() => {
+	clearLifeboxGroupsCache();
+});
 
 test("skips private non-guest chats and channels completely", async () => {
 	const { db, counters } = createFakeDb();
@@ -826,5 +836,96 @@ test("link a flag forces developer notice immediately without incrementing regul
 		]);
 	} finally {
 		deleteCachedMedia(url);
+	}
+});
+
+test("skips automatic notices in group and guest-group chats present in Lifebox SQLite", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "umm-lifebox-"));
+	const sqlitePath = join(dir, "lifebox.sqlite");
+	try {
+		const writer = new SqliteDatabase(sqlitePath, { create: true });
+		writer.run("PRAGMA journal_mode = WAL");
+		writer.run(
+			"CREATE TABLE groups (group_id INTEGER PRIMARY KEY, is_channel INTEGER NOT NULL, receive_custom_polls INTEGER NOT NULL, receive_daily_polls INTEGER NOT NULL)",
+		);
+		writer.run("INSERT INTO groups VALUES (-1001756869879, 0, 1, 1)");
+		writer.run("INSERT INTO groups VALUES (-1001710797375, 0, 0, 1)");
+
+		const { db, counters } = createFakeDb();
+		const now = new Date("2026-12-06T10:00:00Z");
+
+		const groupRes = await reserveDeveloperNotice(
+			{
+				chat: { id: -1001756869879, type: "supergroup", title: "Has Lifebox" } as CustomContext["chat"],
+				guestMessage: undefined,
+				from: { id: 1, is_bot: false, first_name: "A" },
+				db,
+			},
+			{ now, lifeboxSqlitePath: sqlitePath },
+		);
+		expect(groupRes).toEqual(null);
+
+		const guestGroupRes = await reserveDeveloperNotice(
+			{
+				chat: { id: -1001710797375, type: "supergroup", title: "Guest Lifebox" } as CustomContext["chat"],
+				guestMessage: { message_id: 1 } as CustomContext["guestMessage"],
+				from: { id: 1, is_bot: false, first_name: "A" },
+				db,
+			},
+			{ now, lifeboxSqlitePath: sqlitePath },
+		);
+		expect(guestGroupRes).toEqual(null);
+		expect(counters.size).toEqual(0);
+
+		const forcedRes = await reserveDeveloperNotice(
+			{
+				chat: { id: -1001756869879, type: "supergroup", title: "Has Lifebox" } as CustomContext["chat"],
+				guestMessage: undefined,
+				from: { id: 1, is_bot: false, first_name: "A" },
+				db,
+			},
+			{ force: true, now, lifeboxSqlitePath: sqlitePath },
+		);
+		expect(forcedRes?.callbackData).toMatch(/^dn:g:/);
+
+		const targetRes = await reserveDeveloperNotice(
+			{
+				chat: { id: -1009999999, type: "supergroup", title: "Target Chat" } as CustomContext["chat"],
+				guestMessage: undefined,
+				from: { id: 1, is_bot: false, first_name: "A" },
+				db,
+			},
+			{ now, lifeboxSqlitePath: sqlitePath },
+		);
+		expect(targetRes?.callbackData).toMatch(/^dn:g:/);
+		expect(counters.get(-1009999999)?.mediaCount).toEqual(1);
+
+		// Newly added group is picked up after cache TTL expires
+		writer.run("INSERT INTO groups VALUES (-1009999999, 0, 0, 1)");
+		expect(
+			isLifeboxChat(-1009999999, {
+				lifeboxSqlitePath: sqlitePath,
+				now: now.getTime() + 60_000,
+			}),
+		).toEqual(false);
+		expect(
+			isLifeboxChat(-1009999999, {
+				lifeboxSqlitePath: sqlitePath,
+				now: now.getTime() + 6 * 60_000,
+			}),
+		).toEqual(true);
+
+		writer.close();
+
+		// Fails closed when database path is missing/unreadable
+		clearLifeboxGroupsCache();
+		expect(
+			isLifeboxChat(-1009999999, {
+				lifeboxSqlitePath: join(dir, "missing.sqlite"),
+				now: now.getTime(),
+			}),
+		).toEqual(true);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
 });
