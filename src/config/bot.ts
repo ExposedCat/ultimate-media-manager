@@ -138,6 +138,7 @@ export async function startBot(database: Database) {
 
 	await bot.api.setMyCommands([
 		{ command: "start", description: "About the bot" },
+		{ command: "help", description: "How to use the bot" },
 		{ command: "download", description: "Download media from a replied link" },
 		{
 			command: "settings",

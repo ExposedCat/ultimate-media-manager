@@ -36,7 +36,7 @@ const MAX_TITLE_LENGTH = 256;
 const REDDIT_EMOJI = '<tg-emoji emoji-id="5343641195484560502">👽</tg-emoji>';
 const UPVOTE_EMOJI = '<tg-emoji emoji-id="5875078273775439450">🔼</tg-emoji>';
 const COMMENT_EMOJI = '<tg-emoji emoji-id="5994297722574737553">💬</tg-emoji>';
-const PLATFORM_EMOJI: Record<SourceType, string> = {
+export const PLATFORM_EMOJI: Record<SourceType, string> = {
 	facebook: '<tg-emoji emoji-id="5454340696183943190">📘</tg-emoji>',
 	instagram: '<tg-emoji emoji-id="5454400924510334242">📸</tg-emoji>',
 	linkedin: '<tg-emoji emoji-id="5454158271743012602">💼</tg-emoji>',
