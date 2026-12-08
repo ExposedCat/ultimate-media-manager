@@ -5,24 +5,24 @@ import { PLATFORM_EMOJI } from "../services/rich-message.ts";
 import type { SourceType } from "../services/sources.ts";
 import type { CustomContext } from "../types/context.ts";
 
-const SUPPORTED_PLATFORMS: ReadonlyArray<readonly [SourceType, string]> = [
-	["instagram", "Instagram"],
-	["tiktok", "TikTok"],
-	["twitter", "X (Twitter)"],
-	["threads", "Threads"],
-	["reddit", "Reddit"],
-	["youtube", "YouTube"],
-	["youtubeMusic", "YouTube Music"],
-	["facebook", "Facebook"],
-	["linkedin", "LinkedIn"],
-	["pinterest", "Pinterest"],
-	["soundcloud", "SoundCloud"],
-	["spotify", "Spotify"],
+const SUPPORTED_PLATFORMS: readonly SourceType[] = [
+	"instagram",
+	"tiktok",
+	"twitter",
+	"threads",
+	"reddit",
+	"youtube",
+	"youtubeMusic",
+	"facebook",
+	"linkedin",
+	"pinterest",
+	"soundcloud",
+	"spotify",
 ];
 
 const PLATFORMS_HTML = SUPPORTED_PLATFORMS.map(
-	([source, label]) => `${PLATFORM_EMOJI[source]} ${label}`,
-).join("<br>");
+	(source) => PLATFORM_EMOJI[source],
+).join(" ");
 
 function greetingMessage(ctx: CustomContext): InputRichMessage {
 	return {

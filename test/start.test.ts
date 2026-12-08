@@ -172,15 +172,19 @@ test("/start and /help send the rich greeting message", async () => {
 	expect(helpSent).toEqual(startSent);
 
 	const html = startSent[0].html ?? "";
-	expect(html).toContain("<h3>How to use</h3>");
+	expect(html).toContain("<h2>Media from any link</h2>");
+	expect(html).toContain("<details><summary>More ways to use</summary>");
+	expect(html).toContain("<details><summary>Source code</summary>");
 	expect(html).toContain("@MediaViewApp");
 	expect(html).toContain("<code>{link}</code>");
 	expect(html).toContain("<code>{link:caption}</code>");
 	expect(html).toContain("<b>never</b> sends anything on its own");
 	expect(html).toContain("Browser extension");
+	expect(html).toContain("https://github.com/chelokot/postfetch");
+	expect(html).toContain("GitHub");
 	expect(html).toContain("https://t.me/MediaViewApp?startgroup=true");
-	expect(html).toContain("YouTube Music");
-	expect(html).toContain("Spotify");
+	expect(html).toContain('emoji-id="5404657863123550178"');
+	expect(html).toContain('emoji-id="5431766850587347346"');
 	expect(html).not.toContain("${platforms}");
 });
 
