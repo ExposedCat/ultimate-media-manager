@@ -173,6 +173,7 @@ test("/start and /help send the rich greeting message", async () => {
 
 	const html = startSent[0].html ?? "";
 	expect(html).toContain("<h2>Media from any link</h2>");
+	expect(html).toContain("<br><br><b>Send a link</b>");
 	expect(html).toContain("<details><summary>More ways to use</summary>");
 	expect(html).toContain("<details><summary>Source code</summary>");
 	expect(html).toContain("@MediaViewApp");
