@@ -1,6 +1,6 @@
 {
 	"name": "ultimate-media-manager",
-	"version": "0.15.1",
+	"version": "0.15.2",
 	"private": true,
 	"type": "module",
 	"scripts": {
@@ -21,7 +21,7 @@
 		"@grammyjs/opentelemetry": "^0.1.1",
 		"@grammyjs/runner": "2.0.3",
 		"@opentelemetry/api": "^1.9.1",
-		"@postfetch/core": "^0.15.1",
+		"@postfetch/core": "^0.15.2",
 		"grammy": "1.46.0",
 		"jose": "6.2.19",
 		"marked": "18.1.0",

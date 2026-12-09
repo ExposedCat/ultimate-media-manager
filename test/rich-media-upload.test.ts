@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { InputFile } from "grammy";
 
-import { prepareDownloadedRichMedia } from "../src/services/rich-media-upload.ts";
+import {
+	TELEGRAM_MAX_UPLOAD_BYTES,
+	prepareDownloadedRichMedia,
+} from "../src/services/rich-media-upload.ts";
 import { buildRichMessage } from "../src/services/rich-message.ts";
 
 test("rich video forwards Postfetch thumbnail and parameters without replacing its file", async () => {
@@ -86,4 +89,15 @@ test("non-Postfetch videos and non-video media remain usable without upload meta
 			{ kind, media: file },
 		]);
 	}
+});
+
+test("rejects media exceeding Telegram's 50 MiB upload limit with 413 before upload", async () => {
+	const oversized = { length: TELEGRAM_MAX_UPLOAD_BYTES + 1 } as Uint8Array;
+	await expect(
+		prepareDownloadedRichMedia({
+			kind: "video",
+			file: new InputFile(new Uint8Array([1]), "huge.mp4"),
+			bytes: oversized,
+		}),
+	).rejects.toMatchObject({ error_code: 413 });
 });
