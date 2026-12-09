@@ -81,6 +81,12 @@ liveTest("instagram reel downloads as a video", "instagram", () =>
 	downloads("https://www.instagram.com/reel/DZ0ixNxtvYq/", "video"),
 );
 
+liveTest(
+	"instagram age-restricted post downloads as a video via fallback",
+	"instagram",
+	() => downloads("https://www.instagram.com/p/Dd6GlX7MYad/", "video"),
+);
+
 liveTest("instagram share links download as videos", "instagram", async () => {
 	for (const url of [
 		"https://www.instagram.com/share/BAS8G6YOty",
@@ -96,13 +102,9 @@ liveTest("tiktok shortlink downloads as a video", "tiktok", () =>
 );
 
 liveTest(
-	"tiktok classified shortlink reports that login is required",
+	"tiktok classified shortlink downloads as a video via fallback",
 	"tiktok",
-	async () => {
-		const result = await downloadMediaForUrl("https://vt.tiktok.com/ZSgonwH4F/");
-		expect(result.media).toBeNull();
-		expect(result.reason).toBe("loginRequired");
-	},
+	() => downloads("https://vt.tiktok.com/ZSgonwH4F/", "video"),
 );
 
 liveTest(
