@@ -92,7 +92,7 @@ with `docker compose up`.
 
 ## License
 
-Licensed under the [GNU General Public License v3.0](LICENSE).
+Licensed under the [Ultimate Media Manager Strict Noncommercial Share-Alike License](LICENSE). Commercial use and monetization of any kind (including ads or sponsorships) are strictly prohibited; strictly personal use or 100% free, ad-free use is permitted only with original-work attribution and under the exact same license terms.
 
 ### X and Reddit comments
 
