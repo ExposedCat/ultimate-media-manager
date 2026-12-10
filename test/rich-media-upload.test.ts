@@ -101,3 +101,139 @@ test("rejects media exceeding Telegram's 50 MiB upload limit with 413 before upl
 		}),
 	).rejects.toMatchObject({ error_code: 413 });
 });
+
+test("compresses oversized videos to fit the upload limit and updates metadata", async () => {
+	const raw = new Uint8Array(1000);
+	const compressedBytes = new Uint8Array(400);
+	const thumbnail = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+	let compressCalls = 0;
+
+	const items = await prepareDownloadedRichMedia(
+		{
+			kind: "video",
+			file: new InputFile(raw, "large.mp4"),
+			bytes: raw,
+			filename: "large.mp4",
+			duration: 600,
+			width: 1920,
+			height: 1080,
+			thumbnail,
+		},
+		{
+			maxBytes: 500,
+			compressVideo: async (bytes, options) => {
+				compressCalls++;
+				expect(bytes).toBe(raw);
+				expect(options).toEqual({
+					maxBytes: 500,
+					duration: 600,
+					width: 1920,
+					height: 1080,
+				});
+				return {
+					data: compressedBytes,
+					width: 854,
+					height: 480,
+					duration: 600,
+				};
+			},
+		},
+	);
+
+	expect(compressCalls).toBe(1);
+	expect(items).toHaveLength(1);
+	expect(items[0].width).toBe(854);
+	expect(items[0].height).toBe(480);
+	expect(items[0].duration).toBe(600);
+	expect(items[0].thumbnail).toBeInstanceOf(InputFile);
+	assert(items[0].media instanceof InputFile);
+	expect(items[0].media.filename).toBe("large.mp4");
+	expect(await items[0].media.toRaw()).toBe(compressedBytes);
+});
+
+test("compresses oversized videos inside mixed albums while keeping photos untouched", async () => {
+	const photoBytes = new Uint8Array(100);
+	const photo = new InputFile(photoBytes, "photo.jpg");
+	const bigVideoBytes = new Uint8Array(900);
+	const shrunkVideoBytes = new Uint8Array(300);
+
+	const items = await prepareDownloadedRichMedia(
+		{
+			kind: "images",
+			files: [
+				{
+					kind: "image",
+					file: photo,
+					media: {
+						data: photoBytes,
+						extension: "jpg",
+						filename: "photo.jpg",
+						mediaKind: "image",
+					},
+				},
+				{
+					kind: "video",
+					file: new InputFile(bigVideoBytes, "clip.mp4"),
+					media: {
+						data: bigVideoBytes,
+						duration: 90,
+						extension: "mp4",
+						filename: "clip.mp4",
+						height: 1080,
+						mediaKind: "video",
+						width: 1920,
+					},
+				},
+			],
+		},
+		{
+			maxBytes: 500,
+			compressVideo: async () => ({
+				data: shrunkVideoBytes,
+				width: 1280,
+				height: 720,
+				duration: 90,
+			}),
+		},
+	);
+
+	expect(items[0]).toEqual({ kind: "image", media: photo });
+	expect(items[1].width).toBe(1280);
+	expect(items[1].height).toBe(720);
+	assert(items[1].media instanceof InputFile);
+	expect(await items[1].media.toRaw()).toBe(shrunkVideoBytes);
+});
+
+test("rejects oversized non-video media and uncompressible videos with 413", async () => {
+	const bigImage = new Uint8Array(1000);
+	await expect(
+		prepareDownloadedRichMedia(
+			{
+				kind: "image",
+				file: new InputFile(bigImage, "huge.png"),
+				bytes: bigImage,
+			},
+			{
+				maxBytes: 500,
+				compressVideo: async () => {
+					throw new Error("should not be called for images");
+				},
+			},
+		),
+	).rejects.toMatchObject({ error_code: 413 });
+
+	const bigVideo = new Uint8Array(1000);
+	await expect(
+		prepareDownloadedRichMedia(
+			{
+				kind: "video",
+				file: new InputFile(bigVideo, "huge.mp4"),
+				bytes: bigVideo,
+			},
+			{
+				maxBytes: 500,
+				compressVideo: async () => null,
+			},
+		),
+	).rejects.toMatchObject({ error_code: 413 });
+});
