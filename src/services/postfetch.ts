@@ -19,6 +19,7 @@ import {
 	bundle,
 } from "./media.ts";
 import { slideshowDelay } from "./slideshow.ts";
+import { addSlideshowCounter } from "./slideshow-counter.ts";
 import { warpFetch } from "./warp.ts";
 
 export const POSTFETCH_MAX_BYTES = 50_000_000;
@@ -160,9 +161,13 @@ async function downloadSlideshow(
 	delay: number,
 	fetcher: typeof fetch | undefined,
 ): Promise<DownloadMediaFile> {
-	const blob = await buildAudioSliderVideo(result.items, {
+	const rawBlob = await buildAudioSliderVideo(result.items, {
 		...(fetcher ? { fetch: fetcher } : {}),
 		delay: delay * 1000,
+		ffmpegPath: APP_ENV.FFMPEG_PATH,
+	});
+	const blob = await addSlideshowCounter(rawBlob, {
+		slideCount: result.items.length - 1,
 		ffmpegPath: APP_ENV.FFMPEG_PATH,
 	});
 	// Reuse Postfetch's upload metadata/thumbnail path on the local generated Blob.
