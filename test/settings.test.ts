@@ -173,7 +173,7 @@ test("settings show status buttons and delay choices without command links", asy
 	await settingsController.middleware()(ctx, () => Promise.resolve());
 	const html = replies[0].options;
 	expect(html.includes("/set_")).toEqual(false);
-	expect((html.match(/data="settings:toggle:/g) ?? []).length).toEqual(9);
+	expect((html.match(/data="settings:toggle:/g) ?? []).length).toEqual(10);
 	expect(html).toContain('<p>option.cleanup <tg-button type="callback_data" style="success" data="settings:toggle:clp">Enabled</tg-button></p>');
 	expect(html.includes("settings:toggle:err")).toEqual(false);
 	expect(html).toContain('style="primary" data="settings:delay:5">5s</tg-button>');
@@ -236,6 +236,43 @@ test("slideshow clicks toggle off/default on and select any valid delay", async 
 	}
 });
 
+test("YouTube clip clicks toggle the feature without losing its unit and offsets", async () => {
+	const toggle = callbackContext("settings:toggle:clip", "group");
+	const chosen = { unit: "s" as const, before: 30, after: 5 };
+	const chat = toggle.ctx.objects.chat;
+	if (!chat) throw new Error("Missing chat");
+	chat.settings = { ...chat.settings, youtubeClip: { enabled: false, ...chosen } };
+	for (const enabled of [true, false]) {
+		await settingsController.middleware()(toggle.ctx, () => Promise.resolve());
+		expect(toggle.writes.at(-1)?.update).toEqual({
+			$set: { "settings.youtubeClip": { enabled, ...chosen } },
+		});
+		const html = toggle.edits.at(-1)?.html ?? "";
+		expect(html).toContain(`style="${enabled ? "success" : "danger"}" data="settings:toggle:clip"`);
+		expect(html.includes("settings:clip:")).toEqual(enabled);
+		if (enabled) {
+			expect(html).toContain('style="primary" data="settings:clip:unit:s">clipUnit.s</tg-button>');
+			expect(html).toContain('style="primary" data="settings:clip:before:30">−30s</tg-button>');
+			expect(html).toContain('style="primary" data="settings:clip:after:5">+5s</tg-button>');
+		}
+	}
+});
+
+test("YouTube clip clicks select a unit and either offset", async () => {
+	for (const [data, change] of [
+		["settings:clip:unit:s", { unit: "s" }],
+		["settings:clip:before:0", { before: 0 }],
+		["settings:clip:after:30", { after: 30 }],
+	] as const) {
+		const { ctx, writes, answers } = callbackContext(data);
+		await settingsController.middleware()(ctx, () => Promise.resolve());
+		expect(writes[0].update).toEqual({
+			$set: { "settings.youtubeClip": { ...DEFAULT_SETTINGS.youtubeClip, ...change } },
+		});
+		expect(answers).toEqual([undefined]);
+	}
+});
+
 test("Show errors is visible only to ADMIN_ID without an admin-only suffix", async () => {
 	const originalAdmin = APP_ENV.ADMIN_ID;
 	try {
@@ -286,6 +323,10 @@ test("malformed callback values are acknowledged without changing settings", asy
 		"settings:delay:1.5",
 		"settings:delay:01",
 		"settings:toggle:clp:extra",
+		"settings:clip:unit:h",
+		"settings:clip:before:3",
+		"settings:clip:after:01",
+		"settings:clip:after:-1",
 	]) {
 		const { ctx, writes, edits, answers } = callbackContext(data);
 		await settingsController.middleware()(ctx, () => Promise.resolve());

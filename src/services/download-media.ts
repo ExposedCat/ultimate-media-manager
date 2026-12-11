@@ -3,7 +3,10 @@ import { InputFile } from "grammy";
 import type { PostCaptionMeta } from "./caption.ts";
 import { isYoutubeBotCheck } from "./failure.ts";
 import type { DownloadMediaFile, DownloadMediaResult } from "./media.ts";
-import { downloadWithPostfetch } from "./postfetch.ts";
+import {
+	type MediaDownloadOptions,
+	downloadWithPostfetch,
+} from "./postfetch.ts";
 
 export type DownloadedMediaGroupItem = {
 	file: InputFile;
@@ -43,11 +46,7 @@ function postfetchReason(error: unknown): string | undefined {
 
 export async function downloadMediaForUrl(
 	url: string,
-	options: {
-		slideshowDelay?: number;
-		comments?: number;
-		languages?: string[];
-	} = {},
+	options: MediaDownloadOptions = {},
 ): Promise<{
 	media: DownloadedMedia | null;
 	error?: string;

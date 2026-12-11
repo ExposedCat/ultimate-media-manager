@@ -6,17 +6,24 @@ import { escapeHtml } from "../helpers/html.ts";
 import { setChatSetting, setUserSetting } from "../services/chat.ts";
 import { enabledLanguages, parseLanguages } from "../services/languages.ts";
 import { slideshowDelay } from "../services/slideshow.ts";
+import {
+	YOUTUBE_CLIP_OFFSETS,
+	YOUTUBE_CLIP_UNITS,
+} from "../services/youtube-clip.ts";
 import type { CustomContext } from "../types/context.ts";
-import type { Settings } from "../types/database.ts";
+import type { Settings, YoutubeClipSettings } from "../types/database.ts";
 
 type SettingOption = {
-	key: Exclude<keyof Settings, "slideshowDelay" | "languages">;
+	key: Exclude<keyof Settings, "slideshowDelay" | "languages" | "youtubeClip">;
 	labelKey: string;
 	commandId: string;
 	adminOnly?: boolean;
 };
 
 const SETTING_COMMAND_PATTERN = /^set_([a-z0-9]+)_(on|off)$/;
+const CLIP_OFFSET_CALLBACK = new RegExp(
+	`^settings:clip:(before|after):(${YOUTUBE_CLIP_OFFSETS.join("|")})$`,
+);
 
 const OPTIONS: SettingOption[] = [
 	{ key: "cleanup", labelKey: "option.cleanup", commandId: "clp" },
@@ -116,17 +123,65 @@ function renderSettingsOptions(ctx: CustomContext, settings: Settings): string {
 	const delay = slideshowDelay(settings);
 	const slider = `<p>${escapeHtml(ctx.i18n.t("option.slideshow"))} ${toggleButton(ctx, "sld", delay > 0)}</p>`;
 	const languages = `<p>${escapeHtml(ctx.i18n.t("languagesLine", { languages: enabledLanguages(settings).join(", ") }))}</p>`;
-	if (delay === 0) return `${options}\n${slider}\n${languages}`;
-	const delays = [1, 6]
-		.map((start) => {
-			const buttons = Array.from({ length: 5 }, (_, index) => {
-				const seconds = start + index;
-				return `<tg-button type="callback_data"${seconds === delay ? ' style="primary"' : ""} data="settings:delay:${seconds}">${seconds}s</tg-button>`;
-			}).join("");
-			return `<tg-button-row>${buttons}</tg-button-row>`;
-		})
-		.join("\n");
-	return `${options}\n${slider}\n${delays}\n${languages}`;
+	const delays =
+		delay === 0
+			? []
+			: [1, 6].map((start) =>
+					buttonRow(
+						Array.from({ length: 5 }, (_, index) => {
+							const seconds = start + index;
+							return choiceButton(
+								seconds === delay,
+								`settings:delay:${seconds}`,
+								`${seconds}s`,
+							);
+						}),
+					),
+				);
+	return [
+		options,
+		slider,
+		...delays,
+		...renderYoutubeClip(ctx, settings.youtubeClip),
+		languages,
+	].join("\n");
+}
+
+function renderYoutubeClip(
+	ctx: CustomContext,
+	clip: YoutubeClipSettings,
+): string[] {
+	const toggle = `<p>${escapeHtml(ctx.i18n.t("option.youtubeClip"))} ${toggleButton(ctx, "clip", clip.enabled)}</p>`;
+	if (!clip.enabled) return [toggle];
+	const units = YOUTUBE_CLIP_UNITS.map((unit) =>
+		choiceButton(
+			unit === clip.unit,
+			`settings:clip:unit:${unit}`,
+			ctx.i18n.t(`clipUnit.${unit}`),
+		),
+	);
+	const offsets = (side: "before" | "after", sign: string) =>
+		YOUTUBE_CLIP_OFFSETS.map((offset) =>
+			choiceButton(
+				offset === clip[side],
+				`settings:clip:${side}:${offset}`,
+				`${sign}${offset}${clip.unit}`,
+			),
+		);
+	return [
+		toggle,
+		buttonRow(units),
+		buttonRow(offsets("before", "−")),
+		buttonRow(offsets("after", "+")),
+	];
+}
+
+function buttonRow(buttons: string[]): string {
+	return `<tg-button-row>${buttons.join("")}</tg-button-row>`;
+}
+
+function choiceButton(selected: boolean, data: string, label: string): string {
+	return `<tg-button type="callback_data"${selected ? ' style="primary"' : ""} data="${data}">${escapeHtml(label)}</tg-button>`;
 }
 
 function toggleButton(
@@ -225,12 +280,30 @@ settingsController.callbackQuery(/^settings:/, async (ctx) => {
 	const data = ctx.callbackQuery.data;
 	const toggle = data.match(/^settings:toggle:([a-z0-9]+)$/);
 	const delay = data.match(/^settings:delay:(10|[0-9])$/);
+	const clipUnit = YOUTUBE_CLIP_UNITS.find(
+		(unit) => data === `settings:clip:unit:${unit}`,
+	);
+	const clipOffset = data.match(CLIP_OFFSET_CALLBACK);
 	const option = toggle ? OPTION_BY_COMMAND_ID.get(toggle[1]) : undefined;
+	const clip = target.settings.youtubeClip;
 	let key: Exclude<keyof Settings, "languages">;
-	let value: boolean | number;
+	let value: Settings[typeof key];
 	if (toggle?.[1] === "sld") {
 		key = "slideshowDelay";
 		value = slideshowDelay(target.settings) > 0 ? 0 : 1;
+	} else if (toggle?.[1] === "clip") {
+		key = "youtubeClip";
+		value = { ...clip, enabled: !clip.enabled };
+	} else if (clipUnit) {
+		key = "youtubeClip";
+		value = { ...clip, unit: clipUnit };
+	} else if (clipOffset) {
+		const offset = Number(clipOffset[2]);
+		key = "youtubeClip";
+		value =
+			clipOffset[1] === "before"
+				? { ...clip, before: offset }
+				: { ...clip, after: offset };
 	} else if (option) {
 		if (option.adminOnly && !isAdmin(ctx.from.id)) {
 			await ctx.answerCallbackQuery({

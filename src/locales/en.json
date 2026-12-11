@@ -1,5 +1,5 @@
 {
-	"greeting": "<h2>Media from any link</h2>\n<p>${platforms}<br><br><b>Send a link</b> to get photos, videos, audio, or text right in chat.</p>\n<ul>\n<li><b>YouTube:</b> send <code>/download link</code>, reply with /download, or use @vid.</li>\n<li><b>Comments:</b> add number after X, Threads, or Reddit link (like <code>link 5</code>).</li>\n<li>/settings for captions, auto-delete links, and slideshow videos.</li>\n<li>/lang <code>en,ru</code> to pick languages for X posts (others get translated).</li>\n</ul>\n<details><summary>More ways to use</summary>\n<ul>\n<li><b>Any chat:</b> mention @MediaViewApp with a link or in a reply. Works even without adding it, including DMs.</li>\n<li><b>Channels:</b> add as admin with edit posts permission, then write <code>{link}</code> or <code>{link:caption}</code> in a text post. Due to a Telegram bug, it may also need send posts permission (<b>never</b> sends anything on its own).</li>\n<li><b>Browser:</b> use the extension below to send X posts straight to Telegram.</li>\n</ul>\n<tg-button-row><tg-button type=\"url\" url=\"https://ummr.mercat-pumpkinseed.ts.net/\">Browser extension</tg-button></tg-button-row>\n</details>\n<details><summary>Source code</summary>\n<p>TypeScript on Bun, grammY, MongoDB, and <a href=\"https://github.com/chelokot/postfetch\">Postfetch</a> for media extraction.</p>\n<tg-button-row><tg-button type=\"url\" url=\"https://github.com/ExposedCat/ultimate-media-manager\">GitHub</tg-button></tg-button-row>\n</details>\n<tg-button-row><tg-button type=\"url\" style=\"primary\" url=\"https://t.me/MediaViewApp?startgroup=true\">Add to group</tg-button></tg-button-row>\n<footer>Powered by @ExposedCatDev</footer>",
+	"greeting": "<h2>Media from any link</h2>\n<p>${platforms}<br><br><b>Send a link</b> to get photos, videos, audio, or text right in chat.</p>\n<ul>\n<li><b>YouTube:</b> send <code>/download link</code>, reply with /download, or use @vid. With timecode clips on in /settings, a link with a timecode sends just that moment (like <code>link -1m 2m</code>).</li>\n<li><b>Comments:</b> add number after X, Threads, or Reddit link (like <code>link 5</code>).</li>\n<li>/settings for captions, auto-delete links, and slideshow videos.</li>\n<li>/lang <code>en,ru</code> to pick languages for X posts (others get translated).</li>\n</ul>\n<details><summary>More ways to use</summary>\n<ul>\n<li><b>Any chat:</b> mention @MediaViewApp with a link or in a reply. Works even without adding it, including DMs.</li>\n<li><b>Channels:</b> add as admin with edit posts permission, then write <code>{link}</code> or <code>{link:caption}</code> in a text post. Due to a Telegram bug, it may also need send posts permission (<b>never</b> sends anything on its own).</li>\n<li><b>Browser:</b> use the extension below to send X posts straight to Telegram.</li>\n</ul>\n<tg-button-row><tg-button type=\"url\" url=\"https://ummr.mercat-pumpkinseed.ts.net/\">Browser extension</tg-button></tg-button-row>\n</details>\n<details><summary>Source code</summary>\n<p>TypeScript on Bun, grammY, MongoDB, and <a href=\"https://github.com/chelokot/postfetch\">Postfetch</a> for media extraction.</p>\n<tg-button-row><tg-button type=\"url\" url=\"https://github.com/ExposedCat/ultimate-media-manager\">GitHub</tg-button></tg-button-row>\n</details>\n<tg-button-row><tg-button type=\"url\" style=\"primary\" url=\"https://t.me/MediaViewApp?startgroup=true\">Add to group</tg-button></tg-button-row>\n<footer>Powered by @ExposedCatDev</footer>",
 	"viewOn": {
 		"facebook": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
 		"instagram": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
@@ -70,6 +70,7 @@
 	"settingsRefreshFailed": "Setting saved, but the message could not be refreshed. Open /settings to see the current state.",
 	"option": {
 		"slideshow": "Slideshow videos",
+		"youtubeClip": "YouTube timecode clips",
 		"cleanup": "Delete links",
 		"captionReddit": "Captions: Reddit",
 		"captionSoundcloud": "Captions: SoundCloud",
@@ -85,6 +86,10 @@
 	"optionAdminOnly": "\"${option}\" can only be changed by the admin.",
 	"enabled": "Enabled",
 	"disabled": "Disabled",
+	"clipUnit": {
+		"s": "Seconds",
+		"m": "Minutes"
+	},
 	"channelLink": {
 		"facebook": "Facebook post",
 		"instagram": "Instagram post",

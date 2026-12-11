@@ -7,6 +7,7 @@ import {
 	commentsAfterUrl,
 	extractUrlsFromMessage,
 	forceAdAfterUrl,
+	suffixAfterUrl,
 } from "./context-message.ts";
 import {
 	type DownloadResponse,
@@ -40,7 +41,7 @@ import {
 	type RichMessageData,
 	buildRichMessage,
 } from "./rich-message.ts";
-import { responseSlideshowDelay } from "./slideshow.ts";
+import { getResponseSettings, responseSlideshowDelay } from "./slideshow.ts";
 import {
 	type InputMatcher,
 	type MatchInputResult,
@@ -48,6 +49,7 @@ import {
 	matchInput,
 	normalizeInputUrl,
 } from "./sources.ts";
+import { youtubeClip } from "./youtube-clip.ts";
 
 type InputMatcherOrResult = InputMatcher | MatchInputResult;
 
@@ -592,9 +594,19 @@ export async function downloadMatchedUrl(
 			type === "twitter" || type === "threads" || type === "reddit"
 				? commentsAfterUrl(sourceMessage, inputUrl)
 				: 0;
+		const clip =
+			type === "youtubeVideo"
+				? youtubeClip(
+						url,
+						suffixAfterUrl(sourceMessage, inputUrl),
+						getResponseSettings(ctx).youtubeClip,
+					)
+				: null;
+		const cacheable = comments === 0 && !clip;
 		const forceAd = forceAdAfterUrl(sourceMessage, inputUrl);
 		const responseData = {
 			comments,
+			...(clip && { clip }),
 			sourceType: type,
 			userId: captionAuthor.userId,
 			userName: captionAuthor.userName,
@@ -602,8 +614,9 @@ export async function downloadMatchedUrl(
 			fallbackUrl: fallbackUrl ?? undefined,
 		};
 		const delay = responseSlideshowDelay(ctx);
-		const cachedMedia =
-			comments > 0 ? null : getCachedMedia(url, delay, responseLanguages(ctx));
+		const cachedMedia = cacheable
+			? getCachedMedia(url, delay, responseLanguages(ctx))
+			: null;
 		if (cachedMedia) {
 			const attributionKind = responseMediaKind(type, cachedMedia);
 			const cachedBaseText = buildDownloadResponseBaseText(
@@ -725,7 +738,7 @@ export async function downloadMatchedUrl(
 					forceAd,
 				);
 				const cachedMedia = getCachedMediaFromRichMessage(sentMessage);
-				if (cachedMedia && comments === 0) {
+				if (cachedMedia && cacheable) {
 					const normalizedUrl = setCachedMedia(
 						url,
 						{

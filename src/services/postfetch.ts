@@ -1,4 +1,5 @@
 import {
+	type MediaClip,
 	type MediaItem,
 	type PostMetadata,
 	type PostfetchResult,
@@ -24,13 +25,16 @@ import { warpFetch } from "./warp.ts";
 
 export const POSTFETCH_MAX_BYTES = 50_000_000;
 
+export type MediaDownloadOptions = {
+	slideshowDelay?: number;
+	comments?: number;
+	languages?: string[];
+	clip?: MediaClip;
+};
+
 export async function downloadWithPostfetch(
 	url: string,
-	options: {
-		slideshowDelay?: number;
-		comments?: number;
-		languages?: string[];
-	} = {},
+	options: MediaDownloadOptions = {},
 	proxyFetch: typeof fetch | undefined = warpFetch,
 ): Promise<DownloadMediaResult | null> {
 	try {
@@ -53,7 +57,7 @@ export async function downloadWithPostfetch(
 
 async function downloadPostfetchAttempt(
 	url: string,
-	options: { slideshowDelay?: number; comments?: number; languages?: string[] },
+	options: MediaDownloadOptions,
 	fetcher: typeof fetch | undefined,
 ): Promise<DownloadMediaResult | null> {
 	try {
@@ -70,7 +74,7 @@ async function downloadPostfetchAttempt(
 
 export function resolvePostfetch(
 	url: string,
-	options: { comments?: number; languages?: string[] },
+	options: MediaDownloadOptions,
 	fetcher = warpFetch,
 ) {
 	return postfetch(url, {
@@ -78,6 +82,7 @@ export function resolvePostfetch(
 		tryMaxBytes: POSTFETCH_MAX_BYTES,
 		comments: options.comments,
 		languages: options.languages,
+		clip: options.clip,
 	});
 }
 

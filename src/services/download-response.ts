@@ -1,3 +1,5 @@
+import type { MediaClip } from "@postfetch/core";
+
 import { escapeHtml } from "../helpers/html.ts";
 import type { DownloadContext } from "../types/context.ts";
 import {
@@ -26,6 +28,7 @@ export type DownloadResponse = {
 
 type DownloadResponseData = {
 	comments?: number;
+	clip?: MediaClip;
 	sourceType: SourceType;
 	userId: number;
 	userName: string;
@@ -177,6 +180,7 @@ export async function buildDownloadResponse(
 			slideshowDelay: responseSlideshowDelay(ctx),
 			comments: data.comments,
 			languages: responseLanguages(ctx),
+			clip: data.clip,
 		},
 	);
 

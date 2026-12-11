@@ -3,6 +3,7 @@ import { Api, Bot, Context } from "grammy";
 import type { Message, MessageOrigin } from "grammy/types";
 
 import { setupControllers } from "../src/config/bot.ts";
+import { DEFAULT_SETTINGS } from "../src/services/chat.ts";
 import {
 	deleteCachedMedia,
 	setCachedMedia,
@@ -112,7 +113,7 @@ test("automatic YouTube video downloads use @vid attribution and normal cleanup"
 			Object.assign(ctx, {
 				i18n: { t: (key: string) => key },
 				telemetry: { event() {} },
-				objects: { chat: { settings: { cleanup } } },
+				objects: { chat: { settings: { ...DEFAULT_SETTINGS, cleanup } } },
 			});
 			await bot.middleware()(ctx, () => Promise.resolve());
 			expect(calls).toEqual(expected);

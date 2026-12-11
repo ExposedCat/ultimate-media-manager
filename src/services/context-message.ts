@@ -139,7 +139,7 @@ export function isBotMentioned(
 	});
 }
 
-function suffixAfterUrl(
+export function suffixAfterUrl(
 	message: MessageLike | null | undefined,
 	url: string,
 ): string | null {
