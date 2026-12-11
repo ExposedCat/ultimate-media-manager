@@ -106,15 +106,18 @@ test("computeCounterSegments covers 1/1 and switches multi-slide counters at tra
 	]);
 });
 
-test("computeCounterLayout anchors flush at top-left, widens for double-digit totals, and scales with resolution", () => {
+test("computeCounterLayout places a rounded pill inset from top-right, widens for double-digit totals, and scales with resolution", () => {
 	const singleDigit = computeCounterLayout(720, 1280, 5);
 	const doubleDigit = computeCounterLayout(720, 1280, 12);
 	const hd = computeCounterLayout(1080, 1920, 5);
 
-	expect(singleDigit.x).toEqual(0);
-	expect(singleDigit.y).toEqual(0);
+	expect(singleDigit.y).toBeGreaterThan(0);
+	expect(720 - (singleDigit.x + singleDigit.width)).toEqual(singleDigit.y);
+	expect(singleDigit.radius).toEqual(singleDigit.height / 2);
+	expect(720 - (doubleDigit.x + doubleDigit.width)).toEqual(doubleDigit.y);
 	expect(doubleDigit.width).toBeGreaterThan(singleDigit.width);
 	expect(doubleDigit.height).toEqual(singleDigit.height);
+	expect(1080 - (hd.x + hd.width)).toEqual(hd.y);
 	expect(hd.height).toBeGreaterThan(singleDigit.height);
 	expect(hd.fontSize).toBeGreaterThan(singleDigit.fontSize);
 });
@@ -139,7 +142,7 @@ test("buildSlideshowCounterAss emits Inter SemiBold borderless corner tab and pe
 });
 
 test.skipIf(!hasEncoder)(
-	"downloadPostfetchItems burns top-left N/N counter onto 1/1 and multi-slide videos and thumbnails",
+	"downloadPostfetchItems burns top-right N/N counter onto 1/1 and multi-slide videos and thumbnails",
 	async () => {
 		const directory = await mkdtemp(join(tmpdir(), "umm-counter-e2e-"));
 		const originalFetch = globalThis.fetch;
@@ -229,16 +232,16 @@ test.skipIf(!hasEncoder)(
 				h: layout1.height,
 			};
 			const cleanCornerCrop = {
-				x: 720 - layout1.width,
-				y: layout1.y,
+				x: 0,
+				y: 0,
 				w: layout1.width,
 				h: layout1.height,
 			};
 
 			const singleBadge = sampleRgbRegion(singlePath, 0.3, badgeCrop1);
-			const singleTopRight = sampleRgbRegion(singlePath, 0.3, cleanCornerCrop);
+			const singleTopLeft = sampleRgbRegion(singlePath, 0.3, cleanCornerCrop);
 			expect(maxChannelSpread(singleBadge)).toBeGreaterThan(140);
-			expect(maxChannelSpread(singleTopRight)).toBeLessThan(15);
+			expect(maxChannelSpread(singleTopLeft)).toBeLessThan(15);
 
 			const dualFiles = await downloadPostfetchItems(
 				makeResult(["slide1.png", "slide2.png"]),
@@ -251,8 +254,15 @@ test.skipIf(!hasEncoder)(
 			await Bun.write(dualPath, dualFiles[0].data);
 			await Bun.write(thumbPath, dualFiles[0].thumbnail);
 
-			const slide1Badge = sampleRgbRegion(dualPath, 0.5, badgeCrop1);
-			const slide2Badge = sampleRgbRegion(dualPath, 2.5, badgeCrop1);
+			const layout2 = computeCounterLayout(720, 1280, 2);
+			const badgeCrop2 = {
+				x: layout2.x,
+				y: layout2.y,
+				w: layout2.width,
+				h: layout2.height,
+			};
+			const slide1Badge = sampleRgbRegion(dualPath, 0.5, badgeCrop2);
+			const slide2Badge = sampleRgbRegion(dualPath, 2.5, badgeCrop2);
 			expect(maxChannelSpread(slide1Badge)).toBeGreaterThan(140);
 			expect(maxChannelSpread(slide2Badge)).toBeGreaterThan(140);
 			expect(meanAbsDiff(slide1Badge, slide2Badge)).toBeGreaterThan(2);

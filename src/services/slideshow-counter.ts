@@ -28,27 +28,44 @@ export type SlideshowCounterSegment = {
 	end: number;
 };
 
+function estimateDigitWidth(digit: string, fontSize: number): number {
+	return digit === "1" ? fontSize * 0.33 : fontSize * 0.5;
+}
+
+function estimateCounterTextWidth(
+	current: number,
+	total: number,
+	fontSize: number,
+): number {
+	let width = fontSize * 0.41;
+	for (const ch of String(current)) width += estimateDigitWidth(ch, fontSize);
+	for (const ch of String(total)) width += estimateDigitWidth(ch, fontSize);
+	return width;
+}
+
 export function computeCounterLayout(
 	videoWidth: number,
 	videoHeight: number,
 	slideCount: number,
 ): SlideshowCounterLayout {
 	const scale = Math.min(videoWidth, videoHeight) / REFERENCE_SHORT_SIDE;
-	const fontSize = Math.round(30 * scale);
-	const height = Math.round(38 * scale);
-	const radius = Math.round(14 * scale);
-	const digits = String(slideCount).length * 2;
-	const digitWidth = fontSize * 0.44;
-	const slashWidth = fontSize * 0.4;
-	const paddingLeft = Math.round(13 * scale);
-	const paddingRight = Math.round(15 * scale);
-	const width = Math.round(
-		digits * digitWidth + slashWidth + paddingLeft + paddingRight,
-	);
+	const fontSize = Math.round(40 * scale);
+	const paddingY = Math.round(10 * scale);
+	const paddingX = Math.round(16 * scale);
+	const margin = Math.round(20 * scale);
+	const glyphHeight = fontSize * 0.74;
+	let maxTextWidth = 0;
+	for (let index = 1; index <= slideCount; index += 1) {
+		const candidate = estimateCounterTextWidth(index, slideCount, fontSize);
+		if (candidate > maxTextWidth) maxTextWidth = candidate;
+	}
+	const width = Math.round(maxTextWidth + paddingX * 2);
+	const height = Math.round(glyphHeight + paddingY * 2);
+	const radius = height / 2;
 
 	return {
-		x: 0,
-		y: 0,
+		x: videoWidth - width - margin,
+		y: margin,
 		width,
 		height,
 		radius,
@@ -95,21 +112,30 @@ function formatAssTimestamp(seconds: number): string {
 	return `${hours}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${String(centiseconds).padStart(2, "0")}`;
 }
 
-function buildCornerTabPath(
+function buildCapsulePath(
+	x: number,
+	y: number,
 	width: number,
 	height: number,
-	radius: number,
 ): string {
-	const r = Math.min(radius, width, height);
-	const kappa = r * BEZIER_CIRCLE_KAPPA;
+	const radius = height / 2;
+	const kappa = radius * BEZIER_CIRCLE_KAPPA;
+	const x0 = x;
+	const x1 = x + radius;
+	const x2 = x + width - radius;
+	const x3 = x + width;
+	const y0 = y;
+	const y1 = y + radius;
+	const y2 = y + height;
 	const fmt = (value: number) => value.toFixed(2);
 	return [
-		"m 0.00 0.00",
-		`l ${fmt(width)} 0.00`,
-		`l ${fmt(width)} ${fmt(height - r)}`,
-		`b ${fmt(width)} ${fmt(height - r + kappa)} ${fmt(width - r + kappa)} ${fmt(height)} ${fmt(width - r)} ${fmt(height)}`,
-		`l 0.00 ${fmt(height)}`,
-		"l 0.00 0.00",
+		`m ${fmt(x1)} ${fmt(y0)}`,
+		`l ${fmt(x2)} ${fmt(y0)}`,
+		`b ${fmt(x2 + kappa)} ${fmt(y0)} ${fmt(x3)} ${fmt(y1 - kappa)} ${fmt(x3)} ${fmt(y1)}`,
+		`b ${fmt(x3)} ${fmt(y1 + kappa)} ${fmt(x2 + kappa)} ${fmt(y2)} ${fmt(x2)} ${fmt(y2)}`,
+		`l ${fmt(x1)} ${fmt(y2)}`,
+		`b ${fmt(x1 - kappa)} ${fmt(y2)} ${fmt(x0)} ${fmt(y1 + kappa)} ${fmt(x0)} ${fmt(y1)}`,
+		`b ${fmt(x0)} ${fmt(y1 - kappa)} ${fmt(x1 - kappa)} ${fmt(y0)} ${fmt(x1)} ${fmt(y0)}`,
 	].join(" ");
 }
 
@@ -130,13 +156,14 @@ export function buildSlideshowCounterAss(options: {
 	const { width, height, duration, slideCount } = options;
 	const layout = computeCounterLayout(width, height, slideCount);
 	const scale = Math.min(width, height) / REFERENCE_SHORT_SIDE;
-	const centerX = (layout.width / 2 - 1 * scale).toFixed(1);
-	const centerY = (layout.height / 2 + layout.fontSize * 0.05).toFixed(1);
+	const centerX = (layout.x + layout.width / 2 + 0.5 * scale).toFixed(1);
+	const centerY = (layout.y + layout.height / 2 - 0.5 * scale).toFixed(1);
 	const endTime = formatAssTimestamp(duration + 1);
-	const tabShape = buildCornerTabPath(
+	const badgeShape = buildCapsulePath(
+		layout.x,
+		layout.y,
 		layout.width,
 		layout.height,
-		layout.radius,
 	);
 
 	const textEvents = computeCounterSegments(duration, slideCount).map(
@@ -153,12 +180,12 @@ export function buildSlideshowCounterAss(options: {
 		"",
 		"[V4+ Styles]",
 		"Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-		`Style: Tab,${COUNTER_FONT_NAME},${layout.fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
+		`Style: Badge,${COUNTER_FONT_NAME},${layout.fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
 		`Style: Text,${COUNTER_FONT_NAME},${layout.fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0.5,0,1,0,0,5,0,0,0,1`,
 		"",
 		"[Events]",
 		"Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-		`Dialogue: 0,0:00:00.00,${endTime},Tab,,0,0,0,,{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H141111&\\1a&H5C&\\blur0.3\\p1}${tabShape}{\\p0}`,
+		`Dialogue: 0,0:00:00.00,${endTime},Badge,,0,0,0,,{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H161212&\\1a&H70&\\blur0.3\\p1}${badgeShape}{\\p0}`,
 		...textEvents,
 		"",
 	].join("\n");
