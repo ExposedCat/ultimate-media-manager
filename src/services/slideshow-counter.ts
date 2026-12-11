@@ -76,24 +76,34 @@ export function computeCounterLayout(
 export function computeCounterSegments(
 	duration: number,
 	slideCount: number,
+	delaySeconds?: number,
 ): SlideshowCounterSegment[] {
 	const endPadding = duration + 1;
 	if (slideCount === 1) {
 		return [{ current: 1, total: 1, start: 0, end: endPadding }];
 	}
 
-	const slotSeconds = duration / slideCount;
+	const slotSeconds =
+		delaySeconds !== undefined && delaySeconds > 0
+			? Math.max(2, Math.ceil(delaySeconds * 30)) / 30
+			: duration / slideCount;
+	const cycles =
+		delaySeconds !== undefined && delaySeconds > 0
+			? Math.max(1, Math.round(duration / (slotSeconds * slideCount)))
+			: 1;
+	const totalSlots = cycles * slideCount;
 	const transitionSeconds = Math.min(MAX_TRANSITION_SECONDS, slotSeconds / 2);
 	const switchLead = transitionSeconds / 2;
 
-	return Array.from({ length: slideCount }, (_, index) => {
-		const start = index === 0 ? 0 : Math.max(0, index * slotSeconds - switchLead);
+	return Array.from({ length: totalSlots }, (_, index) => {
+		const start =
+			index === 0 ? 0 : Math.max(0, index * slotSeconds - switchLead);
 		const end =
-			index === slideCount - 1
+			index === totalSlots - 1
 				? endPadding
 				: Math.max(start, (index + 1) * slotSeconds - switchLead);
 		return {
-			current: index + 1,
+			current: (index % slideCount) + 1,
 			total: slideCount,
 			start,
 			end,
@@ -152,8 +162,9 @@ export function buildSlideshowCounterAss(options: {
 	height: number;
 	duration: number;
 	slideCount: number;
+	delaySeconds?: number;
 }): string {
-	const { width, height, duration, slideCount } = options;
+	const { width, height, duration, slideCount, delaySeconds } = options;
 	const layout = computeCounterLayout(width, height, slideCount);
 	const scale = Math.min(width, height) / REFERENCE_SHORT_SIDE;
 	const centerX = (layout.x + layout.width / 2 + 0.5 * scale).toFixed(1);
@@ -166,7 +177,11 @@ export function buildSlideshowCounterAss(options: {
 		layout.height,
 	);
 
-	const textEvents = computeCounterSegments(duration, slideCount).map(
+	const textEvents = computeCounterSegments(
+		duration,
+		slideCount,
+		delaySeconds,
+	).map(
 		(segment) =>
 			`Dialogue: 1,${formatAssTimestamp(segment.start)},${formatAssTimestamp(segment.end)},Text,,0,0,0,,{\\an5\\pos(${centerX},${centerY})}${formatCounterText(segment.current, segment.total)}`,
 	);
@@ -219,6 +234,7 @@ export async function addSlideshowCounter(
 	video: Blob,
 	options: {
 		slideCount: number;
+		delaySeconds?: number;
 		ffmpegPath?: string;
 	},
 ): Promise<Blob> {
@@ -250,6 +266,7 @@ export async function addSlideshowCounter(
 			height: info.height,
 			duration: info.duration,
 			slideCount: options.slideCount,
+			delaySeconds: options.delaySeconds,
 		});
 		await Bun.write(assPath, ass);
 

@@ -168,6 +168,7 @@ async function downloadSlideshow(
 	});
 	const blob = await addSlideshowCounter(rawBlob, {
 		slideCount: result.items.length - 1,
+		delaySeconds: delay,
 		ffmpegPath: APP_ENV.FFMPEG_PATH,
 	});
 	// Reuse Postfetch's upload metadata/thumbnail path on the local generated Blob.

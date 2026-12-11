@@ -187,8 +187,8 @@ test.skipIf(!hasEncoder)(
 		}[];
 		expect(streams.map((stream) => stream.codec_type)).toEqual(["video", "audio"]);
 		for (const stream of streams) {
-			assert(Number(stream.duration) >= 4.4);
-			assert(Number(stream.duration) < 4.5);
+			assert(Number(stream.duration) >= 5.95);
+			assert(Number(stream.duration) <= 6.1);
 		}
 
 		const disabled = await downloadMediaForUrl(url, { slideshowDelay: 0 });

@@ -93,7 +93,7 @@ function maxChannelSpread(rgb: Uint8Array): number {
 	return maxLuma - minLuma;
 }
 
-test("computeCounterSegments covers 1/1 and switches multi-slide counters at transition midpoint", () => {
+test("computeCounterSegments covers 1/1, multi-slide transitions, and multi-cycle looping", () => {
 	expect(computeCounterSegments(2.5, 1)).toEqual([
 		{ current: 1, total: 1, start: 0, end: 3.5 },
 	]);
@@ -103,6 +103,14 @@ test("computeCounterSegments covers 1/1 and switches multi-slide counters at tra
 		{ current: 1, total: 3, start: 0, end: 1.85 },
 		{ current: 2, total: 3, start: 1.85, end: 3.85 },
 		{ current: 3, total: 3, start: 3.85, end: 7 },
+	]);
+
+	const looped = computeCounterSegments(4, 2, 1);
+	expect(looped).toEqual([
+		{ current: 1, total: 2, start: 0, end: 0.85 },
+		{ current: 2, total: 2, start: 0.85, end: 1.85 },
+		{ current: 1, total: 2, start: 1.85, end: 2.85 },
+		{ current: 2, total: 2, start: 2.85, end: 5 },
 	]);
 });
 
@@ -267,6 +275,18 @@ test.skipIf(!hasEncoder)(
 			expect(maxChannelSpread(slide2Badge)).toBeGreaterThan(140);
 			expect(meanAbsDiff(slide1Badge, slide2Badge)).toBeGreaterThan(2);
 
+			// During slide-left transition (1.7..2.0 s), the counter stays pinned in place
+			// instead of sliding left with the outgoing slide.
+			const midTransitionBadge = sampleRgbRegion(dualPath, 1.85, badgeCrop2);
+			const leftOfBadge = sampleRgbRegion(dualPath, 1.85, {
+				x: layout2.x - layout2.width - 10,
+				y: layout2.y,
+				w: layout2.width,
+				h: layout2.height,
+			});
+			expect(maxChannelSpread(midTransitionBadge)).toBeGreaterThan(140);
+			expect(maxChannelSpread(leftOfBadge)).toBeLessThan(15);
+
 			const thumbLayout = computeCounterLayout(180, 320, 2);
 			const thumbBadge = sampleRgbRegion(thumbPath, null, {
 				x: thumbLayout.x,
@@ -275,6 +295,38 @@ test.skipIf(!hasEncoder)(
 				h: thumbLayout.height,
 			});
 			expect(maxChannelSpread(thumbBadge)).toBeGreaterThan(100);
+
+			// Multi-cycle looping: 2 slides at 1 s delay with 2.5 s audio -> 2 full cycles (4 s),
+			// counter cycles 1/2 -> 2/2 -> 1/2 -> 2/2.
+			generateMedia([
+				"-f",
+				"lavfi",
+				"-i",
+				"sine=frequency=440:duration=2.5",
+				join(directory, "long.wav"),
+			]);
+			files.set(
+				"sound.wav",
+				new Uint8Array(
+					await Bun.file(join(directory, "long.wav")).arrayBuffer(),
+				),
+			);
+			const loopedFiles = await downloadPostfetchItems(
+				makeResult(["slide1.png", "slide2.png"]),
+				{ slideshowDelay: 1 },
+			);
+			expect(loopedFiles).toHaveLength(1);
+			assert((loopedFiles[0].duration ?? 0) >= 4);
+			assert((loopedFiles[0].duration ?? 0) <= 5);
+			const loopedPath = join(directory, "looped.mp4");
+			await Bun.write(loopedPath, loopedFiles[0].data);
+			const cycle1Slide1 = sampleRgbRegion(loopedPath, 0.4, badgeCrop2);
+			const cycle1Slide2 = sampleRgbRegion(loopedPath, 1.4, badgeCrop2);
+			const cycle2Slide1 = sampleRgbRegion(loopedPath, 2.4, badgeCrop2);
+			const cycle2Slide2 = sampleRgbRegion(loopedPath, 3.4, badgeCrop2);
+			expect(meanAbsDiff(cycle1Slide1, cycle2Slide1)).toBeLessThan(1.5);
+			expect(meanAbsDiff(cycle1Slide2, cycle2Slide2)).toBeLessThan(1.5);
+			expect(meanAbsDiff(cycle1Slide1, cycle1Slide2)).toBeGreaterThan(2);
 		} finally {
 			globalThis.fetch = originalFetch;
 			await rm(directory, { recursive: true, force: true });
