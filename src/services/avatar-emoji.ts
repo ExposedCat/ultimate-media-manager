@@ -84,15 +84,11 @@ export function avatarCacheKey(rawUrl: string): string {
 export function avatarPackBotUsername(
 	me: AvatarBotInfo | undefined,
 ): string | null {
-	if (!me) return null;
-	const botUsername = me.active_usernames?.find((name) =>
-		name.toLowerCase().endsWith("bot"),
-	);
-	return botUsername ?? me.username ?? null;
+	return me?.username ?? me?.active_usernames?.[0] ?? null;
 }
 
 export function avatarPackName(packIndex: number, botUsername: string): string {
-	return `ummr_avatars_${packIndex}_by_${botUsername}`;
+	return `ummr_avatars_${packIndex}_by_${botUsername.toLowerCase()}`;
 }
 
 function avatarPackTitle(packIndex: number): string {

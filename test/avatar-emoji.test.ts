@@ -207,15 +207,20 @@ test("avatarCacheKey strips rotating CDN query params for X and Threads", () => 
 	).toEqual("https://example.com/avatar.png?v=2");
 });
 
-test("avatarPackBotUsername prefers a bot-suffixed username over app username", () => {
+test("avatarPackBotUsername uses primary username for Telegram sticker set suffix", () => {
 	expect(
 		avatarPackBotUsername({
 			username: "MediaViewApp",
 			active_usernames: ["MediaViewApp", "UMMRobot"],
 		}),
-	).toEqual("UMMRobot");
-	expect(avatarPackBotUsername({ username: "PlainBot" })).toEqual("PlainBot");
+	).toEqual("MediaViewApp");
+	expect(
+		avatarPackBotUsername({ active_usernames: ["PrimaryBot", "AltBot"] }),
+	).toEqual("PrimaryBot");
 	expect(avatarPackBotUsername(undefined)).toBeNull();
+	expect(avatarPackName(1, "MediaViewApp")).toEqual(
+		"ummr_avatars_1_by_mediaviewapp",
+	);
 });
 
 test("renderCircularAvatarPng produces a 100x100 RGBA PNG with circular alpha mask", async () => {
@@ -350,11 +355,11 @@ test("hydrateAuthorAvatars creates pack, caches in memory and DB, and deduplicat
 	expect(tg.calls).toEqual([
 		{
 			method: "createNewStickerSet",
-			packName: avatarPackName(1, "UMMRobot"),
+			packName: avatarPackName(1, "MediaViewApp"),
 		},
 		{
 			method: "addStickerToSet",
-			packName: avatarPackName(1, "UMMRobot"),
+			packName: avatarPackName(1, "MediaViewApp"),
 		},
 	]);
 	expect(hydrated[0]?.metadata?.authorAvatarEmojiId).toEqual("emoji_1");
