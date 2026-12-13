@@ -25,6 +25,7 @@ export type RichMessageData<T = string | InputFile> = {
 	baseHtml: string;
 	baseHtmlWithoutComments?: string;
 	captionEnabled: boolean;
+	customEmoji?: boolean;
 	expandComments?: boolean;
 	media: RichMediaItem<T>[];
 	metadata?: PostCaptionMeta | null;
@@ -92,7 +93,8 @@ export function buildRichContent(
 
 function buildRichHtml(data: RichMessageData, mediaTags: string[]) {
 	const { baseHtml, captionEnabled, metadata, sourceType } = data;
-	const senderCredit = buildSenderCredit(sourceType, baseHtml);
+	const customEmoji = data.customEmoji ?? true;
+	const senderCredit = buildSenderCredit(sourceType, baseHtml, customEmoji);
 	if (
 		sourceType === "twitter" ||
 		sourceType === "threads" ||
@@ -104,14 +106,21 @@ function buildRichHtml(data: RichMessageData, mediaTags: string[]) {
 		const content = joinBlocks(
 			metadata && (captionEnabled || isMicroblog)
 				? isMicroblog
-					? buildTwitterHtml(metadata, postMedia, captionEnabled, sourceType)
-					: buildRedditHtml(metadata, postMedia, "")
+					? buildTwitterHtml(
+							metadata,
+							postMedia,
+							captionEnabled,
+							sourceType,
+							customEmoji,
+						)
+					: buildRedditHtml(metadata, postMedia, "", customEmoji)
 				: buildPostMedia(postMedia, metadata?.linkPreviewCount),
 			buildComments(
 				metadata?.comments ?? [],
 				mediaTags.slice(postMediaCount),
 				sourceType,
 				data.expandComments,
+				customEmoji,
 			),
 		);
 		return joinBlocks(
@@ -126,7 +135,7 @@ function buildRichHtml(data: RichMessageData, mediaTags: string[]) {
 	}
 
 	if (sourceType === "reddit") {
-		return buildRedditHtml(metadata, mediaTags, senderCredit);
+		return buildRedditHtml(metadata, mediaTags, senderCredit, customEmoji);
 	}
 
 	return joinBlocks(
@@ -139,9 +148,10 @@ function buildRedditHtml(
 	meta: PostCaptionMeta,
 	mediaTags: string[],
 	senderCredit: string,
+	customEmoji = true,
 ) {
 	const content = meta.text ? truncate(meta.text, MAX_RICH_TEXT_LENGTH) : "";
-	const facts = buildRedditFacts(meta);
+	const facts = buildRedditFacts(meta, customEmoji);
 	const previewCount = Math.min(mediaTags.length, meta.linkPreviewCount ?? 0);
 	const attachmentCount = mediaTags.length - previewCount;
 	return joinBlocks(
@@ -156,7 +166,7 @@ function buildRedditHtml(
 	);
 }
 
-function buildRedditFacts(meta: PostCaptionMeta) {
+function buildRedditFacts(meta: PostCaptionMeta, customEmoji = true) {
 	const facts = [];
 	if (meta.subreddit) {
 		const subreddit = escapeHtml(meta.subreddit);
@@ -165,10 +175,14 @@ function buildRedditFacts(meta: PostCaptionMeta) {
 		);
 	}
 	if (meta.likeCount !== undefined) {
-		facts.push(`${UPVOTE_EMOJI} ${formatCount(meta.likeCount)}`);
+		facts.push(
+			`${customEmoji ? UPVOTE_EMOJI : "🔼"} ${formatCount(meta.likeCount)}`,
+		);
 	}
 	if (meta.commentCount !== undefined) {
-		facts.push(`${COMMENT_EMOJI} ${formatCount(meta.commentCount)}`);
+		facts.push(
+			`${customEmoji ? COMMENT_EMOJI : "💬"} ${formatCount(meta.commentCount)}`,
+		);
 	}
 	return facts.join(" ");
 }
@@ -178,6 +192,7 @@ function buildTwitterHtml(
 	mediaTags: string[],
 	captionEnabled = true,
 	platform: "twitter" | "threads" = "twitter",
+	customEmoji = true,
 ) {
 	const assignedMediaCount =
 		meta.mediaCount === undefined ? mediaTags.length : twitterMediaCount(meta);
@@ -193,6 +208,7 @@ function buildTwitterHtml(
 		false,
 		captionEnabled,
 		platform,
+		customEmoji,
 	);
 	return html;
 }
@@ -206,6 +222,7 @@ function buildTwitterPost(
 	unlimitedText = false,
 	captionEnabled = true,
 	platform: "twitter" | "threads" = "twitter",
+	customEmoji = true,
 ): { html: string; next: number } {
 	let next = start;
 	let parentHtml = "";
@@ -219,6 +236,7 @@ function buildTwitterPost(
 			false,
 			captionEnabled,
 			platform,
+			customEmoji,
 		);
 		parentHtml = parent.html;
 		next = parent.next;
@@ -239,6 +257,7 @@ function buildTwitterPost(
 			false,
 			captionEnabled,
 			platform,
+			customEmoji,
 		);
 		quotedHtml = quoted.html;
 		next = quoted.next;
@@ -258,6 +277,7 @@ function buildTwitterPost(
 				true,
 				captionEnabled,
 				platform,
+				customEmoji,
 			);
 			if (result.html) rendered.push(result.html);
 			next = result.next;
@@ -269,7 +289,7 @@ function buildTwitterPost(
 		text,
 		unlimitedText ? Number.POSITIVE_INFINITY : MAX_RICH_TEXT_LENGTH,
 	);
-	const author = twitterAuthor(meta, platform);
+	const author = twitterAuthor(meta, platform, customEmoji);
 	const date = meta.createdAt ? new Date(meta.createdAt) : null;
 	const dateLabel =
 		date && !Number.isNaN(date.getTime()) ? POST_DATE.format(date) : "";
@@ -298,6 +318,7 @@ function buildTwitterPost(
 function twitterAuthor(
 	meta: PostCaptionMeta,
 	platform: "twitter" | "threads" = "twitter",
+	customEmoji = true,
 ) {
 	const name = meta.authorName?.trim();
 	const handle = meta.authorHandle?.replace(/^@/, "").trim();
@@ -311,7 +332,7 @@ function twitterAuthor(
 			? `https://www.threads.com/@${encodeURIComponent(handle ?? "")}`
 			: `https://x.com/${encodeURIComponent(handle ?? "")}`;
 	const author = handle ? `<a href="${profileUrl}">${nameHtml}</a>` : nameHtml;
-	return `${meta.authorVerified === true ? `${VERIFIED_EMOJI} ` : ""}${author}`;
+	return `${customEmoji && meta.authorVerified === true ? `${VERIFIED_EMOJI} ` : ""}${author}`;
 }
 
 export function twitterMediaCount(
@@ -367,11 +388,17 @@ function metadataQuote(
 	return buildQuote(content, senderCredit);
 }
 
-export function buildSenderCredit(sourceType: SourceType, baseHtml: string) {
+export function buildSenderCredit(
+	sourceType: SourceType,
+	baseHtml: string,
+	customEmoji = true,
+) {
 	if (!baseHtml) {
 		return "";
 	}
-	return `${PLATFORM_EMOJI[sourceType]} ${baseHtml}`;
+	return customEmoji
+		? `${PLATFORM_EMOJI[sourceType]} ${baseHtml}`
+		: baseHtml;
 }
 
 function buildQuote(content: string, creditHtml = "") {
@@ -483,6 +510,7 @@ function buildComments(
 	mediaTags: string[],
 	platform: "twitter" | "threads" | "reddit",
 	expandComments = false,
+	customEmoji = true,
 ): string {
 	let offset = 0;
 	const entries = comments.map((comment) => {
@@ -512,6 +540,7 @@ function buildComments(
 					true,
 					true,
 					platform,
+					customEmoji,
 				).html;
 	if (expandComments && platform !== "reddit") {
 		return entries.map(renderEntry).filter(Boolean).join("\n");

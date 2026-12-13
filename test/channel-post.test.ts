@@ -13,9 +13,6 @@ import {
 } from "../src/services/media-file-cache.ts";
 import type { CustomContext } from "../src/types/context.ts";
 
-const INSTAGRAM_EMOJI =
-	'<tg-emoji emoji-id="5454400924510334242">📸</tg-emoji>';
-
 function testContext(edits: unknown[], fail?: (call: number) => unknown) {
 	return {
 		api: {
@@ -28,7 +25,10 @@ function testContext(edits: unknown[], fail?: (call: number) => unknown) {
 		},
 		i18n: {
 			t(key: string) {
-				return key === "channelLink.instagram" ? "Instagram post" : key;
+				if (key === "channelLink.instagram") return "Instagram post";
+				if (key === "channelLink.twitter") return "X post";
+				if (key === "channelLink.reddit") return "Reddit post";
+				return key;
 			},
 		},
 		telemetry: { event() {} },
@@ -120,7 +120,7 @@ test("channel posts show a link first, then inject content and caption", async (
 
 		expect(edits).toEqual([
 			{
-				html: `<p>Intro<br>${INSTAGRAM_EMOJI} <a href="${url}">Instagram post</a><br>Outro</p>`,
+				html: `<p>Intro<br><a href="${url}">Instagram post</a><br>Outro</p>`,
 			},
 			{
 				html: '<p>Intro</p>\n<video src="tg://video?id=link0_0"/>\n<blockquote expandable>Post text</blockquote>\n<p>Outro</p>',
@@ -174,6 +174,56 @@ test("rejected captions retry without them and other failures keep the link", as
 		expect(failedEdits.length).toEqual(2);
 	} finally {
 		deleteCachedMedia(url);
+	}
+});
+
+test("channel posts omit custom emojis in links, verified X badges, and Reddit stats", async () => {
+	const xUrl = "https://x.com/verified_user/status/42";
+	const redditUrl = "https://www.reddit.com/r/pics/comments/abc123/title/";
+	setCachedMedia(xUrl, {
+		kind: "image",
+		fileId: "x-photo",
+		metadata: {
+			authorHandle: "verified_user",
+			authorName: "Verified",
+			authorVerified: true,
+			text: "Hello from X",
+			mediaCount: 1,
+		},
+	});
+	setCachedMedia(redditUrl, {
+		kind: "image",
+		fileId: "reddit-photo",
+		metadata: {
+			title: "Cool photo",
+			subreddit: "pics",
+			likeCount: 1200,
+			commentCount: 45,
+		},
+	});
+	try {
+		const edits: Array<{ html?: string }> = [];
+		await processChannelPost(testContext(edits), {
+			chat: { id: -100 },
+			message_id: 9,
+			text: `{${xUrl}:caption}\n{${redditUrl}:caption}`,
+		});
+		expect(edits.length).toEqual(3);
+		for (const edit of edits) {
+			expect(edit.html ?? "").not.toContain("<tg-emoji");
+		}
+		expect(edits[0].html).toEqual(
+			`<p><a href="${xUrl}">X post</a><br><a href="${redditUrl}">Reddit post</a></p>`,
+		);
+		expect(edits[2].html).toContain(
+			'<p><a href="https://x.com/verified_user"><b>Verified</b></a><br>Hello from X</p>',
+		);
+		expect(edits[2].html).toContain(
+			'<p><a href="https://www.reddit.com/r/pics">r/pics</a> 🔼 1,200 💬 45</p>',
+		);
+	} finally {
+		deleteCachedMedia(xUrl);
+		deleteCachedMedia(redditUrl);
 	}
 });
 

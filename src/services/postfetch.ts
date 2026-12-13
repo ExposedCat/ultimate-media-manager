@@ -19,6 +19,7 @@ import {
 	type DownloadMediaResult,
 	bundle,
 } from "./media.ts";
+import type { MediaCacheScope } from "./media-file-cache.ts";
 import { slideshowDelay } from "./slideshow.ts";
 import { addSlideshowCounter } from "./slideshow-counter.ts";
 import { warpFetch } from "./warp.ts";
@@ -88,7 +89,7 @@ export function resolvePostfetch(
 
 export async function downloadResolvedPostfetch(
 	result: PostfetchResult,
-	options: { slideshowDelay?: number },
+	options: Pick<MediaDownloadOptions, "slideshowDelay" | "languages">,
 	fetcher = warpFetch,
 ): Promise<DownloadMediaResult> {
 	const delay = slideshowDelay(options);
@@ -101,6 +102,7 @@ export async function downloadResolvedPostfetch(
 		fileCount: files.length,
 	});
 	const meta = toCaptionMeta(result);
+	const cacheScope = buildCacheScope(result, options);
 	const platform = result.platform as string;
 	// Keep comment attachments after the post/quote attachments, with ownership
 	// retained in metadata for both fresh uploads and Telegram file-id reuse.
@@ -134,8 +136,8 @@ export async function downloadResolvedPostfetch(
 	}
 	const resolved = bundle(files);
 	return resolved
-		? { ...resolved, metadata: meta }
-		: { type: "text", metadata: meta };
+		? { ...resolved, metadata: meta, cacheScope }
+		: { type: "text", metadata: meta, cacheScope };
 }
 
 export async function downloadPostfetchItems(
@@ -215,6 +217,59 @@ type TwitterMetadata = PostMetadata & {
 		parentTweet?: { id: string; metadata: TwitterMetadata };
 	};
 };
+
+function twitterLanguageScope(
+	meta: TwitterMetadata | undefined,
+	languages: string[] | undefined,
+): Pick<MediaCacheScope, "languages" | "untranslatedLanguages"> {
+	if (!meta || !languages?.length) {
+		return {};
+	}
+	const sourceLanguages = new Set<string>();
+	const stack: TwitterMetadata[] = [meta];
+	while (stack.length > 0) {
+		const current = stack.pop();
+		if (!current) continue;
+		if (current.extra?.quotedTweet) {
+			stack.push(current.extra.quotedTweet.metadata);
+		}
+		if (current.extra?.parentTweet) {
+			stack.push(current.extra.parentTweet.metadata);
+		}
+		if (!current.text?.trim()) continue;
+		if (current.extra?.translatedLang) {
+			return { languages };
+		}
+		const lang = current.extra?.lang?.toLowerCase();
+		if (!lang || lang === "und") {
+			return { languages };
+		}
+		sourceLanguages.add(lang);
+	}
+	return sourceLanguages.size > 0
+		? { untranslatedLanguages: [...sourceLanguages].sort() }
+		: {};
+}
+
+export function buildCacheScope(
+	result: PostfetchResult,
+	options: Pick<MediaDownloadOptions, "slideshowDelay" | "languages">,
+): MediaCacheScope {
+	const scope: MediaCacheScope = {};
+	if (isAudioSlideshow(result.items)) {
+		scope.slideshowDelay = slideshowDelay(options);
+	}
+	if (result.platform === "twitter") {
+		Object.assign(
+			scope,
+			twitterLanguageScope(
+				result.metadata as TwitterMetadata | undefined,
+				options.languages,
+			),
+		);
+	}
+	return scope;
+}
 
 // Accept Threads metadata while deployments transition to the next Postfetch release.
 type ThreadsMetadata = PostMetadata & {

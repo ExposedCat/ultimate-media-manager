@@ -14,21 +14,66 @@ test("slideshow cache entries are isolated by delay and off mode", () => {
 			setCachedMedia(
 				url,
 				{ kind: delay === 0 ? "image" : "video", fileId: `delay-${delay}` },
-				delay,
+				{ slideshowDelay: delay },
 			);
 		}
 		for (const delay of [0, 1, 10]) {
-			expect(getCachedMedia(url.slice(0, -1), delay)).toEqual({
+			expect(
+				getCachedMedia(url.slice(0, -1), {
+					slideshowDelay: delay,
+					languages: ["ru", "en"],
+				}),
+			).toEqual({
 				kind: delay === 0 ? "image" : "video",
 				fileId: `delay-${delay}`,
 			});
 		}
-		expect(getCachedMedia(url, 5)).toEqual(null);
-		deleteCachedMedia(url, 1);
-		expect(getCachedMedia(url, 1)).toEqual(null);
-		expect(getCachedMedia(url, 10)?.kind).toEqual("video");
+		expect(getCachedMedia(url, { slideshowDelay: 5 })).toEqual(null);
+		deleteCachedMedia(url, { slideshowDelay: 1 });
+		expect(getCachedMedia(url, { slideshowDelay: 1 })).toEqual(null);
+		expect(getCachedMedia(url, { slideshowDelay: 10 })?.kind).toEqual("video");
 	} finally {
-		for (const delay of [0, 1, 10]) deleteCachedMedia(url, delay);
+		deleteCachedMedia(url);
+	}
+});
+
+test("non-slideshow media is shared across different slideshowDelay and languages settings", () => {
+	const url = "https://www.instagram.com/reel/shared-media/";
+	try {
+		setCachedMedia(url, { kind: "video", fileId: "reel-video" });
+		expect(
+			getCachedMedia(url, { slideshowDelay: 0, languages: ["en"] }),
+		).toEqual({ kind: "video", fileId: "reel-video" });
+		expect(
+			getCachedMedia(url, { slideshowDelay: 3, languages: ["ru", "en"] }),
+		).toEqual({ kind: "video", fileId: "reel-video" });
+		expect(
+			getCachedMedia(url, { slideshowDelay: 1, languages: ["de"] }),
+		).toEqual({ kind: "video", fileId: "reel-video" });
+	} finally {
+		deleteCachedMedia(url);
+	}
+});
+
+test("untranslated Twitter media matches any language list allowing its source languages", () => {
+	const url = "https://x.com/DataChaz/status/2131840654187835701";
+	try {
+		setCachedMedia(
+			url,
+			{ kind: "video", fileId: "x-video" },
+			{ untranslatedLanguages: ["en"] },
+		);
+		expect(
+			getCachedMedia(url, { slideshowDelay: 1, languages: ["en"] }),
+		).toEqual({ kind: "video", fileId: "x-video" });
+		expect(
+			getCachedMedia(url, { slideshowDelay: 3, languages: ["ru", "en"] }),
+		).toEqual({ kind: "video", fileId: "x-video" });
+		expect(
+			getCachedMedia(url, { slideshowDelay: 1, languages: ["ru"] }),
+		).toEqual(null);
+	} finally {
+		deleteCachedMedia(url);
 	}
 });
 
@@ -90,17 +135,31 @@ test("preserves media order through nested quotations", () => {
 
 test("cached captions are separate for each ordered language preference", () => {
 	const url = "https://x.com/i/status/language-cache";
-	setCachedMedia(url, { kind: "image", fileId: "russian" }, 1, ["ru", "en"]);
-	setCachedMedia(url, { kind: "image", fileId: "english" }, 1, ["en", "ru"]);
-	expect(getCachedMedia(url, 1, ["ru", "en"])).toEqual({
-		kind: "image",
-		fileId: "russian",
-	});
-	expect(getCachedMedia(url, 1, ["en", "ru"])).toEqual({
-		kind: "image",
-		fileId: "english",
-	});
-	expect(getCachedMedia(url, 1)).toEqual(null);
-	deleteCachedMedia(url, 1, ["ru", "en"]);
-	deleteCachedMedia(url, 1, ["en", "ru"]);
+	try {
+		setCachedMedia(
+			url,
+			{ kind: "image", fileId: "russian" },
+			{ languages: ["ru", "en"] },
+		);
+		setCachedMedia(
+			url,
+			{ kind: "image", fileId: "english" },
+			{ languages: ["en", "ru"] },
+		);
+		expect(
+			getCachedMedia(url, { slideshowDelay: 1, languages: ["ru", "en"] }),
+		).toEqual({
+			kind: "image",
+			fileId: "russian",
+		});
+		expect(
+			getCachedMedia(url, { slideshowDelay: 5, languages: ["en", "ru"] }),
+		).toEqual({
+			kind: "image",
+			fileId: "english",
+		});
+		expect(getCachedMedia(url, { slideshowDelay: 1 })).toEqual(null);
+	} finally {
+		deleteCachedMedia(url);
+	}
 });

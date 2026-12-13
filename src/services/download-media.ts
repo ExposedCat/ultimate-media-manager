@@ -3,6 +3,7 @@ import { InputFile } from "grammy";
 import type { PostCaptionMeta } from "./caption.ts";
 import { isYoutubeBotCheck } from "./failure.ts";
 import type { DownloadMediaFile, DownloadMediaResult } from "./media.ts";
+import type { MediaCacheScope } from "./media-file-cache.ts";
 import {
 	type MediaDownloadOptions,
 	downloadWithPostfetch,
@@ -25,6 +26,7 @@ export type DownloadedMedia =
 			height?: number;
 			title?: string;
 			metadata?: PostCaptionMeta;
+			cacheScope?: MediaCacheScope;
 			thumbnail?: Uint8Array;
 			width?: number;
 	  }
@@ -32,6 +34,7 @@ export type DownloadedMedia =
 			kind: "images";
 			files: DownloadedMediaGroupItem[];
 			metadata?: PostCaptionMeta;
+			cacheScope?: MediaCacheScope;
 	  };
 
 // Reads the typed unavailability cause that @postfetch/core attaches to its
@@ -109,6 +112,7 @@ export function toDownloadedMedia(
 				duration: item.media.duration,
 				height: item.media.height,
 				metadata: result.metadata,
+				cacheScope: result.cacheScope,
 				thumbnail: item.media.thumbnail,
 				width: item.media.width,
 			};
@@ -118,6 +122,7 @@ export function toDownloadedMedia(
 			kind: "images",
 			files,
 			metadata: result.metadata,
+			cacheScope: result.cacheScope,
 		};
 	}
 
@@ -130,6 +135,7 @@ export function toDownloadedMedia(
 		duration: result.file.duration,
 		height: result.file.height,
 		metadata: result.metadata,
+		cacheScope: result.cacheScope,
 		thumbnail: result.file.thumbnail,
 		width: result.file.width,
 	};

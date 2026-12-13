@@ -4,6 +4,7 @@ import type { DownloadedMedia } from "./download-media.ts";
 import { responseLanguages } from "./languages.ts";
 import {
 	type CachedMedia,
+	type MediaCacheQuery,
 	getCachedMedia,
 	getCachedMediaFromRichMessage,
 	setCachedMedia,
@@ -12,15 +13,23 @@ import { prepareDownloadedRichMedia } from "./rich-media-upload.ts";
 import { buildRichMessage } from "./rich-message.ts";
 import { responseSlideshowDelay } from "./slideshow.ts";
 
+export function responseCacheQuery(
+	ctx: Pick<DownloadContext, "chat" | "guestMessage" | "objects">,
+): MediaCacheQuery {
+	return {
+		slideshowDelay: responseSlideshowDelay(ctx),
+		languages: responseLanguages(ctx),
+	};
+}
+
 export async function cacheDownloadedMedia(
 	ctx: Pick<DownloadContext, "api" | "chat" | "guestMessage" | "objects">,
 	media: DownloadedMedia,
 	sourceUrl?: string,
 ): Promise<CachedMedia | null> {
-	const delay = responseSlideshowDelay(ctx);
 	const cacheUrl = media.metadata?.comments?.length ? undefined : sourceUrl;
 	if (cacheUrl) {
-		const cachedMedia = getCachedMedia(cacheUrl, delay, responseLanguages(ctx));
+		const cachedMedia = getCachedMedia(cacheUrl, responseCacheQuery(ctx));
 		if (cachedMedia) {
 			return cachedMedia;
 		}
@@ -46,7 +55,7 @@ export async function cacheDownloadedMedia(
 		metadata: media.metadata,
 	};
 	if (cacheUrl) {
-		setCachedMedia(cacheUrl, cachedWithMetadata, delay, responseLanguages(ctx));
+		setCachedMedia(cacheUrl, cachedWithMetadata, media.cacheScope);
 	}
 	return cachedWithMetadata;
 }

@@ -1,5 +1,6 @@
 import { GrammyError, HttpError } from "grammy";
 import { escapeHtml } from "../helpers/html.ts";
+import { responseCacheQuery } from "../services/cache-media.ts";
 import type { PostCaptionMeta } from "../services/caption.ts";
 import { reserveDeveloperNotice } from "../services/developer-notice.ts";
 import {
@@ -11,7 +12,6 @@ import {
 	classifyMediaSendFailure,
 	isCachedMediaInvalid,
 } from "../services/failure.ts";
-import { responseLanguages } from "../services/languages.ts";
 import { resolveLinkMedia } from "../services/link-media.ts";
 import { deleteCachedMedia } from "../services/media-file-cache.ts";
 import { sendLinkPosts } from "../services/rich-message-send.ts";
@@ -20,7 +20,6 @@ import {
 	type RichMessageData,
 	twitterMediaCount,
 } from "../services/rich-message.ts";
-import { responseSlideshowDelay } from "../services/slideshow.ts";
 import type { DownloadContext } from "../types/context.ts";
 import type { StashAccount } from "./auth.ts";
 import type { ShareRequest } from "./selection.ts";
@@ -392,6 +391,7 @@ export async function sendSelection(
 					sourceType: "twitter",
 					baseHtml: "",
 					captionEnabled: responseCaptionEnabled(ctx, "twitter"),
+					customEmoji: ctx.chat?.type !== "channel",
 					metadata: resolved.metadata,
 					media: [...resolved.media],
 				},
@@ -465,11 +465,7 @@ export async function sendSelection(
 				);
 			if (!useCache || (!badFile && !badUrl)) throw error;
 			for (const url of cached)
-				deleteCachedMedia(
-					url,
-					responseSlideshowDelay(ctx),
-					responseLanguages(ctx),
-				);
+				deleteCachedMedia(url, responseCacheQuery(ctx));
 		}
 	}
 }

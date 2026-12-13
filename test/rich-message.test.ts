@@ -633,3 +633,39 @@ test("X posts render media inside parent posts, deeply nested quotes, and nested
 <p><tg-emoji emoji-id="5334651953488080684">🐦</tg-emoji> Sender shared this image with comments</p>`,
 	);
 });
+
+test("customEmoji: false omits tg-emoji tags in credit, verified badge, and Reddit stats", () => {
+	const xPost = buildRichMessage({
+		baseHtml: "Sender shared this post",
+		captionEnabled: true,
+		customEmoji: false,
+		media: [],
+		metadata: {
+			authorHandle: "alice",
+			authorName: "Alice",
+			authorVerified: true,
+			text: "Hello",
+		},
+		sourceType: "twitter",
+	});
+	expect(xPost.html).toEqual(
+		'<p><a href="https://x.com/alice"><b>Alice</b></a><br>Hello</p>\n<hr>\n<p>Sender shared this post</p>',
+	);
+
+	const redditPost = buildRichMessage({
+		baseHtml: "Sender shared this image",
+		captionEnabled: true,
+		customEmoji: false,
+		media: [{ kind: "image", media: "photo-1" }],
+		metadata: {
+			title: "Title",
+			subreddit: "pics",
+			likeCount: 10,
+			commentCount: 2,
+		},
+		sourceType: "reddit",
+	});
+	expect(redditPost.html).toEqual(
+		'<h5>Title</h5>\n<img src="tg://photo?id=media_0"/>\n<p><a href="https://www.reddit.com/r/pics">r/pics</a> 🔼 10 💬 2</p>\n<p>Sender shared this image</p>',
+	);
+});

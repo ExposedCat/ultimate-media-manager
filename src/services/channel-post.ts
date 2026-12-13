@@ -9,16 +9,11 @@ import {
 } from "../helpers/entities.ts";
 import { escapeHtml } from "../helpers/html.ts";
 import type { CustomContext } from "../types/context.ts";
+import { responseCacheQuery } from "./cache-media.ts";
 import { classifyMediaSendFailure, isCachedMediaInvalid } from "./failure.ts";
-import { responseLanguages } from "./languages.ts";
 import { resolveLinkMedia } from "./link-media.ts";
 import { deleteCachedMedia } from "./media-file-cache.ts";
-import {
-	type RichMessageData,
-	buildRichContent,
-	buildSenderCredit,
-} from "./rich-message.ts";
-import { responseSlideshowDelay } from "./slideshow.ts";
+import { type RichMessageData, buildRichContent } from "./rich-message.ts";
 import {
 	type SourceType,
 	matchDownloadCommandInput,
@@ -79,10 +74,7 @@ export function findChannelPostMarks(
 }
 
 export function buildChannelLink(ctx: CustomContext, mark: ChannelPostMark) {
-	return buildSenderCredit(
-		mark.sourceType,
-		`<a href="${escapeHtml(mark.url)}">${ctx.i18n.t(`channelLink.${mark.sourceType}`)}</a>`,
-	);
+	return `<a href="${escapeHtml(mark.url)}">${ctx.i18n.t(`channelLink.${mark.sourceType}`)}</a>`;
 }
 
 /** Rebuild the post, showing each mark as its link or, once downloaded, its content. */
@@ -134,6 +126,7 @@ async function resolveMarkData(
 		data: {
 			baseHtml: "",
 			captionEnabled: mark.caption,
+			customEmoji: false,
 			sourceType: mark.sourceType,
 			media: resolved.media,
 			metadata: resolved.metadata,
@@ -239,11 +232,7 @@ async function injectMark(
 			} catch (error) {
 				contents[index] = null;
 				if (cached && isCachedMediaInvalid(error)) {
-					deleteCachedMedia(
-						mark.url,
-						responseSlideshowDelay(ctx),
-						responseLanguages(ctx),
-					);
+					deleteCachedMedia(mark.url, responseCacheQuery(ctx));
 					useCache = false;
 					break;
 				}

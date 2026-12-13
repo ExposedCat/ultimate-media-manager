@@ -42,13 +42,12 @@ export async function resolveLinkMedia(
 		slideshowDelay: responseSlideshowDelay(ctx),
 		languages: responseLanguages(ctx),
 	};
-	const cached =
-		useCache && getCachedMedia(url, options.slideshowDelay, options.languages);
+	const cached = useCache && getCachedMedia(url, options);
 	if (cached) {
 		const media = cachedMediaItems(cached);
 		if (!requireVideo || media.some((item) => item.kind === "video"))
 			return { media, metadata: cached.metadata, cached: true };
-		deleteCachedMedia(url, options.slideshowDelay, options.languages);
+		deleteCachedMedia(url, options);
 	}
 
 	let downloaded: Awaited<ReturnType<typeof downloadMediaForUrl>>;

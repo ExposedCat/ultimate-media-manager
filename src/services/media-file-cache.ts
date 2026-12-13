@@ -28,8 +28,25 @@ export type CachedMediaGroupItem = {
 	fileId: string;
 };
 
+export type MediaCacheQuery = {
+	slideshowDelay?: number;
+	languages?: string[];
+};
+
+export type MediaCacheScope = {
+	slideshowDelay?: number;
+	languages?: string[];
+	untranslatedLanguages?: string[];
+};
+
+type CacheEntry = {
+	url: string;
+	scope: MediaCacheScope;
+	media: CachedMedia;
+};
+
 const MAX_CACHE_ENTRIES = 50;
-const mediaCache = new Map<string, CachedMedia>();
+const mediaCache = new Map<string, CacheEntry>();
 
 type TelegramMediaMessage = {
 	rich_message?: { blocks?: RichBlockLike[] };
@@ -61,54 +78,134 @@ export function normalizeMediaCacheUrl(url: string) {
 	}
 }
 
-function mediaCacheKey(
-	url: string,
-	slideshowDelay: number,
-	languages: string[],
-): string {
+function languageAllowed(languages: string[], source: string): boolean {
+	return languages.some(
+		(language) => source === language || source.startsWith(`${language}-`),
+	);
+}
+
+function sameLanguages(a: string[], b: string[]): boolean {
+	return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+function matchesScope(
+	scope: MediaCacheScope,
+	query: { slideshowDelay: number; languages: string[] },
+): boolean {
+	if (
+		scope.slideshowDelay !== undefined &&
+		scope.slideshowDelay !== query.slideshowDelay
+	) {
+		return false;
+	}
+	if (
+		scope.languages !== undefined &&
+		!sameLanguages(scope.languages, query.languages)
+	) {
+		return false;
+	}
+	if (
+		scope.untranslatedLanguages !== undefined &&
+		!scope.untranslatedLanguages.every((source) =>
+			languageAllowed(query.languages, source),
+		)
+	) {
+		return false;
+	}
+	return true;
+}
+
+function cacheEntryKey(normalizedUrl: string, scope: MediaCacheScope): string {
 	return JSON.stringify([
-		normalizeMediaCacheUrl(url),
-		slideshowDelay,
-		languages,
+		normalizedUrl,
+		scope.slideshowDelay ?? null,
+		scope.languages ?? null,
+		scope.untranslatedLanguages ?? null,
 	]);
 }
 
 export function getCachedMedia(
 	url: string,
-	slideshowDelay = DEFAULT_SETTINGS.slideshowDelay,
-	languages = DEFAULT_SETTINGS.languages,
-) {
-	return mediaCache.get(mediaCacheKey(url, slideshowDelay, languages)) ?? null;
+	query: MediaCacheQuery = {},
+): CachedMedia | null {
+	const normalizedUrl = normalizeMediaCacheUrl(url);
+	const resolved = {
+		slideshowDelay: query.slideshowDelay ?? DEFAULT_SETTINGS.slideshowDelay,
+		languages: query.languages ?? DEFAULT_SETTINGS.languages,
+	};
+	for (const [key, entry] of mediaCache) {
+		if (entry.url !== normalizedUrl || !matchesScope(entry.scope, resolved)) {
+			continue;
+		}
+		mediaCache.delete(key);
+		mediaCache.set(key, entry);
+		return entry.media;
+	}
+	return null;
 }
 
 export function setCachedMedia(
 	url: string,
 	media: CachedMedia,
-	slideshowDelay = DEFAULT_SETTINGS.slideshowDelay,
-	languages = DEFAULT_SETTINGS.languages,
-) {
+	scope: MediaCacheScope = {},
+): string {
 	const normalizedUrl = normalizeMediaCacheUrl(url);
-	const key = mediaCacheKey(url, slideshowDelay, languages);
+	const normalizedScope: MediaCacheScope = {
+		...(scope.slideshowDelay !== undefined && {
+			slideshowDelay: scope.slideshowDelay,
+		}),
+		...(scope.languages !== undefined && {
+			languages: [...scope.languages],
+		}),
+		...(scope.untranslatedLanguages !== undefined && {
+			untranslatedLanguages: [...scope.untranslatedLanguages].sort(),
+		}),
+	};
+	const key = cacheEntryKey(normalizedUrl, normalizedScope);
 
 	if (mediaCache.has(key)) {
 		mediaCache.delete(key);
 	} else if (mediaCache.size >= MAX_CACHE_ENTRIES) {
-		const oldestUrl = mediaCache.keys().next().value;
-		if (oldestUrl) {
-			mediaCache.delete(oldestUrl);
+		const oldestKey = mediaCache.keys().next().value;
+		if (oldestKey) {
+			mediaCache.delete(oldestKey);
 		}
 	}
 
-	mediaCache.set(key, media);
+	mediaCache.set(key, {
+		url: normalizedUrl,
+		scope: normalizedScope,
+		media,
+	});
 	return normalizedUrl;
 }
 
 export function deleteCachedMedia(
 	url: string,
-	slideshowDelay = DEFAULT_SETTINGS.slideshowDelay,
-	languages = DEFAULT_SETTINGS.languages,
-) {
-	return mediaCache.delete(mediaCacheKey(url, slideshowDelay, languages));
+	query?: MediaCacheQuery,
+): boolean {
+	const normalizedUrl = normalizeMediaCacheUrl(url);
+	let deleted = false;
+	if (!query) {
+		for (const [key, entry] of mediaCache) {
+			if (entry.url === normalizedUrl) {
+				mediaCache.delete(key);
+				deleted = true;
+			}
+		}
+		return deleted;
+	}
+	const resolved = {
+		slideshowDelay: query.slideshowDelay ?? DEFAULT_SETTINGS.slideshowDelay,
+		languages: query.languages ?? DEFAULT_SETTINGS.languages,
+	};
+	for (const [key, entry] of mediaCache) {
+		if (entry.url === normalizedUrl && matchesScope(entry.scope, resolved)) {
+			mediaCache.delete(key);
+			deleted = true;
+		}
+	}
+	return deleted;
 }
 
 export function getCachedMediaFromRichMessage(

@@ -1,7 +1,7 @@
 import type { InputRichMessageWithoutUpload } from "grammy/types";
 import { sliceUtf16 } from "../helpers/text.ts";
 import type { DownloadContext } from "../types/context.ts";
-import { cacheDownloadedMedia } from "./cache-media.ts";
+import { cacheDownloadedMedia, responseCacheQuery } from "./cache-media.ts";
 import {
 	type MessageLike,
 	commentsAfterUrl,
@@ -23,7 +23,6 @@ import {
 	getFailureCode,
 	isCachedMediaInvalid,
 } from "./failure.ts";
-import { responseLanguages } from "./languages.ts";
 import {
 	type CachedMedia,
 	deleteCachedMedia,
@@ -41,7 +40,7 @@ import {
 	type RichMessageData,
 	buildRichMessage,
 } from "./rich-message.ts";
-import { getResponseSettings, responseSlideshowDelay } from "./slideshow.ts";
+import { getResponseSettings } from "./slideshow.ts";
 import {
 	type InputMatcher,
 	type MatchInputResult,
@@ -398,7 +397,7 @@ async function answerGuestQueryWithCachedMedia(
 		return true;
 	} catch (error) {
 		if (!isCachedMediaInvalid(error)) throw error;
-		deleteCachedMedia(url, responseSlideshowDelay(ctx), responseLanguages(ctx));
+		deleteCachedMedia(url, responseCacheQuery(ctx));
 		console.warn(
 			"[GuestQuery] Cached media answer failed; removed cache entry",
 			{
@@ -613,10 +612,8 @@ export async function downloadMatchedUrl(
 			url,
 			fallbackUrl: fallbackUrl ?? undefined,
 		};
-		const delay = responseSlideshowDelay(ctx);
-		const cachedMedia = cacheable
-			? getCachedMedia(url, delay, responseLanguages(ctx))
-			: null;
+		const cacheQuery = responseCacheQuery(ctx);
+		const cachedMedia = cacheable ? getCachedMedia(url, cacheQuery) : null;
 		if (cachedMedia) {
 			const attributionKind = responseMediaKind(type, cachedMedia);
 			const cachedBaseText = buildDownloadResponseBaseText(
@@ -677,7 +674,7 @@ export async function downloadMatchedUrl(
 					return finish(true);
 				} catch (error) {
 					if (!isCachedMediaInvalid(error)) throw error;
-					deleteCachedMedia(url, delay, responseLanguages(ctx));
+					deleteCachedMedia(url, cacheQuery);
 					console.warn(
 						"[Download] Cached media send failed; removed cache entry",
 						{
@@ -745,8 +742,7 @@ export async function downloadMatchedUrl(
 							...cachedMedia,
 							metadata: media.metadata,
 						},
-						delay,
-						responseLanguages(ctx),
+						media.cacheScope,
 					);
 					console.info("[Download] Cached rich media file IDs", {
 						userId: ctx.from.id,

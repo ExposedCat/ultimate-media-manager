@@ -3,6 +3,7 @@ import type { PostfetchResult } from "@postfetch/core";
 
 import {
 	POSTFETCH_MAX_BYTES,
+	buildCacheScope,
 	toCaptionMeta,
 } from "../src/services/postfetch.ts";
 
@@ -195,4 +196,118 @@ test("preserves Threads metadata, quoted post ownership, and reply flags", () =>
 			quotedPost: undefined,
 		},
 	});
+});
+
+test("buildCacheScope only includes settings that affect the resolved media", () => {
+	const base = {
+		archiveFilename: "post.zip",
+		comments: [],
+		id: "1",
+	};
+
+	const igReel: PostfetchResult = {
+		...base,
+		platform: "instagram",
+		items: [
+			{
+				filename: "reel.mp4",
+				headers: {},
+				id: "1",
+				kind: "video",
+				mime: "video/mp4",
+				platform: "instagram",
+				url: "https://cdn.test/reel.mp4",
+			},
+		],
+		metadata: { text: "Reel" },
+	};
+	expect(
+		buildCacheScope(igReel, { slideshowDelay: 3, languages: ["ru", "en"] }),
+	).toEqual({});
+
+	const tiktokSlideshow: PostfetchResult = {
+		...base,
+		platform: "tiktok",
+		items: [
+			{
+				filename: "slide1.jpg",
+				headers: {},
+				id: "1",
+				kind: "image",
+				mime: "image/jpeg",
+				platform: "tiktok",
+				url: "https://cdn.test/1.jpg",
+			},
+			{
+				filename: "audio.mp3",
+				headers: {},
+				id: "1",
+				kind: "audio",
+				mime: "audio/mpeg",
+				platform: "tiktok",
+				url: "https://cdn.test/audio.mp3",
+			},
+		],
+		metadata: { text: "Slideshow" },
+	};
+	expect(
+		buildCacheScope(tiktokSlideshow, {
+			slideshowDelay: 3,
+			languages: ["ru", "en"],
+		}),
+	).toEqual({ slideshowDelay: 3 });
+	expect(
+		buildCacheScope(tiktokSlideshow, {
+			slideshowDelay: 0,
+			languages: ["en"],
+		}),
+	).toEqual({ slideshowDelay: 0 });
+
+	const untranslatedX: PostfetchResult = {
+		...base,
+		platform: "twitter",
+		items: [
+			{
+				filename: "clip.mp4",
+				headers: {},
+				id: "1",
+				kind: "video",
+				mime: "video/mp4",
+				platform: "twitter",
+				url: "https://video.twimg.com/clip.mp4",
+			},
+		],
+		metadata: {
+			text: "English post",
+			extra: {
+				lang: "en",
+				quotedTweet: {
+					id: "2",
+					metadata: { text: "Russian quote", extra: { lang: "ru" } },
+				},
+			},
+		},
+	};
+	expect(
+		buildCacheScope(untranslatedX, {
+			slideshowDelay: 3,
+			languages: ["ru", "en"],
+		}),
+	).toEqual({ untranslatedLanguages: ["en", "ru"] });
+
+	const translatedX: PostfetchResult = {
+		...base,
+		platform: "twitter",
+		items: [],
+		metadata: {
+			text: "Translated text",
+			extra: { lang: "ja", translatedLang: "ru" },
+		},
+	};
+	expect(
+		buildCacheScope(translatedX, {
+			slideshowDelay: 3,
+			languages: ["ru", "en"],
+		}),
+	).toEqual({ languages: ["ru", "en"] });
 });
