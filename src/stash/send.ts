@@ -1,5 +1,6 @@
 import { GrammyError, HttpError } from "grammy";
 import { escapeHtml } from "../helpers/html.ts";
+import { hydrateAuthorAvatars } from "../services/avatar-emoji.ts";
 import { responseCacheQuery } from "../services/cache-media.ts";
 import type { PostCaptionMeta } from "../services/caption.ts";
 import { reserveDeveloperNotice } from "../services/developer-notice.ts";
@@ -28,7 +29,7 @@ type Context = Pick<
 	DownloadContext,
 	"chat" | "guestMessage" | "objects" | "i18n" | "api" | "db" | "telemetry"
 > &
-	Partial<Pick<DownloadContext, "from">>;
+	Partial<Pick<DownloadContext, "from" | "me">>;
 type Selected = { url: string; data: RichMessageData<string> };
 type PostNode = {
 	meta: PostCaptionMeta;
@@ -430,19 +431,23 @@ export async function sendSelection(
 			last.baseHtml = credit;
 			last.baseHtmlWithoutComments = credit;
 		}
+		const hydrated = await hydrateAuthorAvatars(
+			ctx,
+			roots.map((post) => post.data),
+		);
 		const notice = await reserveDeveloperNotice({
 			...ctx,
 			from: ctx.from,
 		});
 		try {
 			await sendLinkPosts(
-				roots.map((post) => post.data),
+				hydrated,
 				(message) =>
 					ctx.api.sendRichMessage(
 						request.chatId,
 						notice ? notice.appendTo(message) : message,
 					),
-				roots.some(({ data }) => Boolean(data.metadata?.comments?.length)),
+				hydrated.some((data) => Boolean(data.metadata?.comments?.length)),
 			);
 			await notice?.commit();
 			return;

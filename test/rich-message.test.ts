@@ -669,3 +669,88 @@ test("customEmoji: false omits tg-emoji tags in credit, verified badge, and Redd
 		'<h5>Title</h5>\n<img src="tg://photo?id=media_0"/>\n<p><a href="https://www.reddit.com/r/pics">r/pics</a> 🔼 10 💬 2</p>\n<p>Sender shared this image</p>',
 	);
 });
+
+test("mediaCaptionHtml wraps single media in figure, attaches to slideshows, and falls back to footer for text-only posts", () => {
+	const singleVideo = buildRichMessage({
+		baseHtml: "",
+		captionEnabled: false,
+		customEmoji: false,
+		media: [{ kind: "video", media: "vid-1" }],
+		mediaCaptionHtml: '<a href="https://x.com/u/status/1">X video</a>',
+		sourceType: "twitter",
+	});
+	expect(singleVideo.html).toEqual(
+		'<figure><video src="tg://video?id=media_0"></video><figcaption><a href="https://x.com/u/status/1">X video</a></figcaption></figure>',
+	);
+
+	const slideshow = buildRichMessage({
+		baseHtml: "",
+		captionEnabled: false,
+		customEmoji: false,
+		media: [
+			{ kind: "image", media: "img-1" },
+			{ kind: "image", media: "img-2" },
+		],
+		mediaCaptionHtml: '<a href="https://www.instagram.com/p/1">Instagram slider</a>',
+		sourceType: "instagram",
+	});
+	expect(slideshow.html).toEqual(
+		'<tg-slideshow><img src="tg://photo?id=media_0"/><img src="tg://photo?id=media_1"/><figcaption><a href="https://www.instagram.com/p/1">Instagram slider</a></figcaption></tg-slideshow>',
+	);
+
+	const textOnlyX = buildRichMessage({
+		baseHtml: "",
+		captionEnabled: true,
+		customEmoji: false,
+		media: [],
+		mediaCaptionHtml: '<a href="https://x.com/u/status/2">X post</a>',
+		metadata: { authorHandle: "u", authorName: "User", text: "Just text" },
+		sourceType: "twitter",
+	});
+	expect(textOnlyX.html).toEqual(
+		'<p><a href="https://x.com/u"><b>User</b></a><br>Just text</p>\n<footer><a href="https://x.com/u/status/2">X post</a></footer>',
+	);
+});
+
+test("renders author avatar custom emoji before name and moves verified check after name", () => {
+	const verifiedWithAvatar = buildRichMessage({
+		baseHtml: "",
+		captionEnabled: true,
+		media: [],
+		metadata: {
+			authorHandle: "alice",
+			authorName: "Alice",
+			authorVerified: true,
+			authorAvatarEmojiId: "111222333",
+			text: "Hello",
+			quotedPost: {
+				authorHandle: "bob",
+				authorName: "Bob",
+				authorAvatarEmojiId: "444555666",
+				text: "Quoted",
+			},
+		},
+		sourceType: "twitter",
+	});
+	expect(verifiedWithAvatar.html).toEqual(
+		'<p><tg-emoji emoji-id="111222333">👤</tg-emoji> <a href="https://x.com/alice"><b>Alice</b></a> <tg-emoji emoji-id="5951665890079544884">✅</tg-emoji><br>Hello</p>\n<blockquote>\n<p><tg-emoji emoji-id="444555666">👤</tg-emoji> <a href="https://x.com/bob"><b>Bob</b></a><br>Quoted</p>\n</blockquote>',
+	);
+
+	const channelWithoutCustomEmoji = buildRichMessage({
+		baseHtml: "",
+		captionEnabled: true,
+		customEmoji: false,
+		media: [],
+		metadata: {
+			authorHandle: "alice",
+			authorName: "Alice",
+			authorVerified: true,
+			authorAvatarEmojiId: "111222333",
+			text: "Hello",
+		},
+		sourceType: "twitter",
+	});
+	expect(channelWithoutCustomEmoji.html).toEqual(
+		'<p><a href="https://x.com/alice"><b>Alice</b></a><br>Hello</p>',
+	);
+});

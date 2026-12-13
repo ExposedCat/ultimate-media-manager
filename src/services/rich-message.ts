@@ -28,6 +28,7 @@ export type RichMessageData<T = string | InputFile> = {
 	customEmoji?: boolean;
 	expandComments?: boolean;
 	media: RichMediaItem<T>[];
+	mediaCaptionHtml?: string;
 	metadata?: PostCaptionMeta | null;
 	sourceType: SourceType;
 };
@@ -92,7 +93,8 @@ export function buildRichContent(
 }
 
 function buildRichHtml(data: RichMessageData, mediaTags: string[]) {
-	const { baseHtml, captionEnabled, metadata, sourceType } = data;
+	const { baseHtml, captionEnabled, mediaCaptionHtml, metadata, sourceType } =
+		data;
 	const customEmoji = data.customEmoji ?? true;
 	const senderCredit = buildSenderCredit(sourceType, baseHtml, customEmoji);
 	if (
@@ -112,9 +114,16 @@ function buildRichHtml(data: RichMessageData, mediaTags: string[]) {
 							captionEnabled,
 							sourceType,
 							customEmoji,
+							mediaCaptionHtml,
 						)
-					: buildRedditHtml(metadata, postMedia, "", customEmoji)
-				: buildPostMedia(postMedia, metadata?.linkPreviewCount),
+					: buildRedditHtml(
+							metadata,
+							postMedia,
+							"",
+							customEmoji,
+							mediaCaptionHtml,
+						)
+				: buildPostMedia(postMedia, metadata?.linkPreviewCount, mediaCaptionHtml),
 			buildComments(
 				metadata?.comments ?? [],
 				mediaTags.slice(postMediaCount),
@@ -129,18 +138,34 @@ function buildRichHtml(data: RichMessageData, mediaTags: string[]) {
 			paragraph(senderCredit),
 		);
 	}
-	const mediaHtml = buildPostMedia(mediaTags, metadata?.linkPreviewCount);
+	const mediaHtml = buildPostMedia(
+		mediaTags,
+		metadata?.linkPreviewCount,
+		mediaCaptionHtml,
+	);
 	if (!captionEnabled || !metadata) {
 		return joinBlocks(mediaHtml, paragraph(senderCredit));
 	}
 
 	if (sourceType === "reddit") {
-		return buildRedditHtml(metadata, mediaTags, senderCredit, customEmoji);
+		return buildRedditHtml(
+			metadata,
+			mediaTags,
+			senderCredit,
+			customEmoji,
+			mediaCaptionHtml,
+		);
 	}
 
 	return joinBlocks(
 		mediaHtml,
-		metadataQuote(metadata, sourceType, senderCredit),
+		metadataQuote(
+			metadata,
+			sourceType,
+			!mediaHtml && mediaCaptionHtml ? "" : senderCredit,
+		),
+		!mediaHtml && mediaCaptionHtml ? `<footer>${mediaCaptionHtml}</footer>` : "",
+		!mediaHtml && mediaCaptionHtml ? paragraph(senderCredit) : "",
 	);
 }
 
@@ -149,19 +174,38 @@ function buildRedditHtml(
 	mediaTags: string[],
 	senderCredit: string,
 	customEmoji = true,
+	mediaCaptionHtml = "",
 ) {
 	const content = meta.text ? truncate(meta.text, MAX_RICH_TEXT_LENGTH) : "";
 	const facts = buildRedditFacts(meta, customEmoji);
 	const previewCount = Math.min(mediaTags.length, meta.linkPreviewCount ?? 0);
 	const attachmentCount = mediaTags.length - previewCount;
+	const attachments = mediaTags.slice(0, attachmentCount);
+	const previews = mediaTags.slice(attachmentCount);
+	const attachmentHtml = mediaBlock(
+		attachments,
+		attachments.length > 0 ? mediaCaptionHtml : "",
+	);
+	const previewHtml =
+		attachments.length === 0 && previews.length > 0 && mediaCaptionHtml
+			? joinBlocks(
+					...previews.slice(0, -1),
+					mediaBlock([previews[previews.length - 1]], mediaCaptionHtml),
+				)
+			: previews.join("\n");
+	const sourceFooter =
+		mediaTags.length === 0 && mediaCaptionHtml
+			? `<footer>${mediaCaptionHtml}</footer>`
+			: "";
 	return joinBlocks(
 		meta.title
 			? `<h5>${escapeHtml(truncate(meta.title, MAX_TITLE_LENGTH))}</h5>`
 			: "",
-		mediaBlock(mediaTags.slice(0, attachmentCount)),
+		attachmentHtml,
 		buildQuote(content),
-		mediaTags.slice(attachmentCount).join("\n"),
+		previewHtml,
 		paragraph(facts),
+		sourceFooter,
 		paragraph(senderCredit),
 	);
 }
@@ -193,6 +237,7 @@ function buildTwitterHtml(
 	captionEnabled = true,
 	platform: "twitter" | "threads" = "twitter",
 	customEmoji = true,
+	mediaCaptionHtml = "",
 ) {
 	const assignedMediaCount =
 		meta.mediaCount === undefined ? mediaTags.length : twitterMediaCount(meta);
@@ -209,6 +254,7 @@ function buildTwitterHtml(
 		captionEnabled,
 		platform,
 		customEmoji,
+		mediaCaptionHtml,
 	);
 	return html;
 }
@@ -223,6 +269,7 @@ function buildTwitterPost(
 	captionEnabled = true,
 	platform: "twitter" | "threads" = "twitter",
 	customEmoji = true,
+	mediaCaptionHtml = "",
 ): { html: string; next: number } {
 	let next = start;
 	let parentHtml = "";
@@ -242,12 +289,19 @@ function buildTwitterPost(
 		next = parent.next;
 	}
 	const previewCount = Math.min(mediaCount, meta.linkPreviewCount ?? 0);
-	const ownMedia = mediaBlock(
-		mediaTags.slice(next, next + mediaCount - previewCount),
+	const ownAttachmentTags = mediaTags.slice(
+		next,
+		next + mediaCount - previewCount,
 	);
+	const ownCaption = ownAttachmentTags.length > 0 ? mediaCaptionHtml : "";
+	const ownMedia = mediaBlock(ownAttachmentTags, ownCaption);
 	next += mediaCount - previewCount;
+	const remainingCaption = ownCaption ? "" : mediaCaptionHtml;
 	let quotedHtml = "";
+	let quotedUsedCaption = false;
 	if (meta.quotedPost) {
+		const passCaptionToQuote =
+			!captionEnabled && Boolean(remainingCaption) && previewCount === 0;
 		const quoted = buildTwitterPost(
 			meta.quotedPost,
 			mediaTags,
@@ -258,11 +312,22 @@ function buildTwitterPost(
 			captionEnabled,
 			platform,
 			customEmoji,
+			passCaptionToQuote ? remainingCaption : "",
 		);
 		quotedHtml = quoted.html;
+		quotedUsedCaption =
+			passCaptionToQuote && quotedHtml.includes("<figcaption>");
 		next = quoted.next;
 	}
-	const previewHtml = mediaTags.slice(next, next + previewCount).join("\n");
+	const previewTags = mediaTags.slice(next, next + previewCount);
+	const previewCaption =
+		!quotedUsedCaption && previewTags.length > 0 ? remainingCaption : "";
+	const previewHtml = previewCaption
+		? joinBlocks(
+				...previewTags.slice(0, -1),
+				mediaBlock([previewTags[previewTags.length - 1]], previewCaption),
+			)
+		: previewTags.join("\n");
 	next += previewCount;
 	let commentsHtml = "";
 	if (quoted && meta.comments?.length) {
@@ -295,7 +360,7 @@ function buildTwitterPost(
 		date && !Number.isNaN(date.getTime()) ? POST_DATE.format(date) : "";
 	const header = [author, dateLabel].filter(Boolean).join(" · ");
 	const heading = [header, textHtml].filter(Boolean).join("<br>");
-	const blocks = [
+	const bodyBlocks = [
 		parentHtml,
 		captionEnabled && heading ? paragraph(heading) : "",
 		ownMedia,
@@ -303,6 +368,17 @@ function buildTwitterPost(
 		previewHtml,
 		commentsHtml,
 	].filter(Boolean);
+	const fallbackFooter =
+		!quoted &&
+		bodyBlocks.length > 0 &&
+		remainingCaption &&
+		!quotedUsedCaption &&
+		!previewCaption
+			? `<footer>${remainingCaption}</footer>`
+			: "";
+	const blocks = fallbackFooter
+		? [...bodyBlocks, fallbackFooter]
+		: bodyBlocks;
 
 	return {
 		html:
@@ -332,7 +408,15 @@ function twitterAuthor(
 			? `https://www.threads.com/@${encodeURIComponent(handle ?? "")}`
 			: `https://x.com/${encodeURIComponent(handle ?? "")}`;
 	const author = handle ? `<a href="${profileUrl}">${nameHtml}</a>` : nameHtml;
-	return `${customEmoji && meta.authorVerified === true ? `${VERIFIED_EMOJI} ` : ""}${author}`;
+	if (!customEmoji) {
+		return author;
+	}
+	const verified = meta.authorVerified === true ? VERIFIED_EMOJI : "";
+	if (meta.authorAvatarEmojiId) {
+		const avatar = `<tg-emoji emoji-id="${escapeHtml(meta.authorAvatarEmojiId)}">👤</tg-emoji>`;
+		return `${avatar} ${author}${verified ? ` ${verified}` : ""}`;
+	}
+	return `${verified ? `${verified} ` : ""}${author}`;
 }
 
 export function twitterMediaCount(
@@ -464,18 +548,35 @@ function buildMedia(items: RichMediaItem[], prefix = "media") {
 	return { tags, media };
 }
 
-function mediaBlock(tags: string[]) {
-	return tags.length > 1
-		? `<tg-slideshow>${tags.join("")}</tg-slideshow>`
-		: (tags[0] ?? "");
+function mediaBlock(tags: string[], captionHtml = "") {
+	const caption = captionHtml ? `<figcaption>${captionHtml}</figcaption>` : "";
+	if (tags.length > 1) {
+		return `<tg-slideshow>${tags.join("")}${caption}</tg-slideshow>`;
+	}
+	const tag = tags[0] ?? "";
+	if (!tag || !caption) return tag;
+	const element = tag.replace(/^<(video|audio)([^>]*)\/>$/, "<$1$2></$1>");
+	return `<figure>${element}${caption}</figure>`;
 }
 
-function buildPostMedia(tags: string[], linkPreviewCount = 0) {
+function buildPostMedia(
+	tags: string[],
+	linkPreviewCount = 0,
+	captionHtml = "",
+) {
 	const attachmentCount = tags.length - Math.min(tags.length, linkPreviewCount);
-	return joinBlocks(
-		mediaBlock(tags.slice(0, attachmentCount)),
-		tags.slice(attachmentCount).join("\n"),
-	);
+	const attachments = tags.slice(0, attachmentCount);
+	const previews = tags.slice(attachmentCount);
+	if (attachments.length > 0) {
+		return joinBlocks(mediaBlock(attachments, captionHtml), previews.join("\n"));
+	}
+	if (previews.length > 0 && captionHtml) {
+		return joinBlocks(
+			...previews.slice(0, -1),
+			mediaBlock([previews[previews.length - 1]], captionHtml),
+		);
+	}
+	return previews.join("\n");
 }
 
 function formatCount(value: number) {

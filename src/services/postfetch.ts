@@ -334,6 +334,7 @@ function toBaseCaptionMeta(meta: PostMetadata): PostCaptionMeta {
 		authorHandle: meta.author?.handle,
 		authorName: meta.author?.name,
 		authorVerified: meta.author?.verified,
+		...(meta.author?.avatar && { authorAvatar: meta.author.avatar }),
 		createdAt: meta.createdAt,
 		likeCount: meta.likeCount,
 		commentCount: meta.commentCount,

@@ -245,6 +245,7 @@ export class StashShares {
 			await sendSelection(
 				{
 					api: this.bot.api,
+					me: this.bot.botInfo,
 					chat: destination.info,
 					guestMessage: undefined,
 					db: this.database,

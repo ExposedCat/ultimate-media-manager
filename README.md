@@ -48,10 +48,12 @@ See social media posts right in the Telegram Messenger.
 
 The bot immediately replaces the mark with a link such as “Instagram post”, then
 replaces that link with the downloaded media. Use `{link:caption}` to also quote
-the post text below the media. The braces may also wrap hyperlinked text, so
-`{link}` works when the word “link” carries the URL. Several marks per post are
-filled in one by one; failed downloads keep their link. Only text posts are
-supported, because Telegram cannot turn a photo or video post into a rich message.
+the post text, `{link:source}` to add a source link (“X video”, “Instagram slider”,
+etc.) in the media caption, or combine both (`{link:caption:source}`). The braces
+may also wrap hyperlinked text, so `{link}` works when the word “link” carries the
+URL. Several marks per post are filled in one by one; failed downloads keep their
+link. Only text posts are supported, because Telegram cannot turn a photo or video
+post into a rich message.
 
 ## Development
 

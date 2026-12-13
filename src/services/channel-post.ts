@@ -10,23 +10,30 @@ import {
 import { escapeHtml } from "../helpers/html.ts";
 import type { CustomContext } from "../types/context.ts";
 import { responseCacheQuery } from "./cache-media.ts";
+import type { PostCaptionMeta } from "./caption.ts";
+import { attributionMediaKind } from "./download-response.ts";
 import { classifyMediaSendFailure, isCachedMediaInvalid } from "./failure.ts";
 import { resolveLinkMedia } from "./link-media.ts";
 import { deleteCachedMedia } from "./media-file-cache.ts";
-import { type RichMessageData, buildRichContent } from "./rich-message.ts";
+import {
+	type RichMediaItem,
+	type RichMessageData,
+	buildRichContent,
+} from "./rich-message.ts";
 import {
 	type SourceType,
 	matchDownloadCommandInput,
 	normalizeInputUrl,
 } from "./sources.ts";
 
-/** A `{link}` or `{link:caption}` mark in a channel post. */
+/** A `{link}` mark in a channel post with optional `:caption` and `:source` flags. */
 export type ChannelPostMark = {
 	offset: number;
 	length: number;
 	url: string;
 	sourceType: SourceType;
 	caption: boolean;
+	source: boolean;
 };
 
 export type ChannelPostContent = {
@@ -41,7 +48,24 @@ type ChannelPost = {
 	entities?: MessageEntity[];
 };
 
-const MARK_PATTERN = /\{\s*([^{}\s]+?)(?:\s*:\s*(caption))?\s*\}/gi;
+const MARK_PATTERN =
+	/\{\s*([^{}\s]+?)((?:\s*:\s*(?:caption|source))*)\s*\}/gi;
+
+const PLATFORM_NAMES: Record<SourceType, string> = {
+	facebook: "Facebook",
+	instagram: "Instagram",
+	linkedin: "LinkedIn",
+	pinterest: "Pinterest",
+	reddit: "Reddit",
+	soundcloud: "SoundCloud",
+	spotify: "Spotify",
+	threads: "Threads",
+	tiktok: "TikTok",
+	twitter: "X",
+	youtube: "YouTube",
+	youtubeMusic: "YouTube",
+	youtubeVideo: "YouTube",
+};
 
 export function findChannelPostMarks(
 	text: string,
@@ -62,12 +86,20 @@ export function findChannelPostMarks(
 		const url = normalizeInputUrl(link?.url ?? token);
 		const { type } = matchDownloadCommandInput(url);
 		if (!type) continue;
+		const flags = new Set(
+			match[2]
+				.toLowerCase()
+				.split(":")
+				.map((flag) => flag.trim())
+				.filter(Boolean),
+		);
 		marks.push({
 			offset: match.index,
 			length: match[0].length,
 			url,
 			sourceType: type,
-			caption: match[2] !== undefined,
+			caption: flags.has("caption"),
+			source: flags.has("source"),
 		});
 	}
 	return marks;
@@ -75,6 +107,43 @@ export function findChannelPostMarks(
 
 export function buildChannelLink(ctx: CustomContext, mark: ChannelPostMark) {
 	return `<a href="${escapeHtml(mark.url)}">${ctx.i18n.t(`channelLink.${mark.sourceType}`)}</a>`;
+}
+
+export function buildChannelSourceLink(
+	mark: ChannelPostMark,
+	media: RichMediaItem<string>[],
+	metadata?: PostCaptionMeta | null,
+): string {
+	const rawKind = media.length > 1 ? "images" : (media[0]?.kind ?? null);
+	const resolvedKind = attributionMediaKind(
+		mark.sourceType,
+		rawKind,
+		media[0]?.kind,
+		metadata,
+	);
+	let kind: string;
+	if (!resolvedKind) {
+		kind = mark.sourceType === "pinterest" ? "pin" : "post";
+	} else if (
+		mark.sourceType === "spotify" ||
+		mark.sourceType === "youtubeMusic"
+	) {
+		kind = "song";
+	} else if (mark.sourceType === "soundcloud" && resolvedKind === "audio") {
+		kind = "track";
+	} else if (mark.sourceType === "youtube" && resolvedKind === "video") {
+		kind = "short";
+	} else if (resolvedKind === "images") {
+		kind = "slider";
+	} else {
+		kind = resolvedKind;
+	}
+	const suffix =
+		(mark.sourceType === "twitter" || mark.sourceType === "threads") &&
+		metadata?.isComment
+			? " comment"
+			: "";
+	return `<a href="${escapeHtml(mark.url)}">${PLATFORM_NAMES[mark.sourceType]} ${kind}${suffix}</a>`;
 }
 
 /** Rebuild the post, showing each mark as its link or, once downloaded, its content. */
@@ -127,6 +196,13 @@ async function resolveMarkData(
 			baseHtml: "",
 			captionEnabled: mark.caption,
 			customEmoji: false,
+			...(mark.source && {
+				mediaCaptionHtml: buildChannelSourceLink(
+					mark,
+					resolved.media,
+					resolved.metadata,
+				),
+			}),
 			sourceType: mark.sourceType,
 			media: resolved.media,
 			metadata: resolved.metadata,

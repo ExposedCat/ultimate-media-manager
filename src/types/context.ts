@@ -69,4 +69,4 @@ export type DownloadContext = DownloadSettingsContext &
 		| "replyWithRichMessage"
 		| "answerGuestQuery"
 	> &
-	Partial<Pick<CustomContext, "telemetry" | "db">>;
+	Partial<Pick<CustomContext, "telemetry" | "db" | "me">>;

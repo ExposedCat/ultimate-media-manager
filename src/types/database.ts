@@ -55,9 +55,18 @@ export type DeveloperNoticeRecord = {
 	cleanMessage: InputRichMessageWithoutUpload;
 };
 
+export type AvatarEmojiRecord = {
+	_id: string;
+	customEmojiId: string;
+	stickerFileId: string;
+	packName: string;
+	lastUsedAt: Date;
+};
+
 export type Database = {
 	chat: Collection<Chat>;
 	userSettings: Collection<UserSettings>;
 	developerNoticeCounter: Collection<DeveloperNoticeCounter>;
 	developerNotice: Collection<DeveloperNoticeRecord>;
+	avatarEmoji: Collection<AvatarEmojiRecord>;
 };

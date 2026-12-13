@@ -1,6 +1,7 @@
 import type { InputRichMessageWithoutUpload } from "grammy/types";
 import { sliceUtf16 } from "../helpers/text.ts";
 import type { DownloadContext } from "../types/context.ts";
+import { hydrateAuthorAvatars } from "./avatar-emoji.ts";
 import { cacheDownloadedMedia, responseCacheQuery } from "./cache-media.ts";
 import {
 	type MessageLike,
@@ -267,9 +268,10 @@ async function replyWithRichFallback(
 	replyExtra: ReturnType<typeof buildReplyExtra>,
 	forceAd = false,
 ) {
+	const [hydrated] = await hydrateAuthorAvatars(ctx, [data]);
 	const notice = await reserveDeveloperNotice(ctx, { force: forceAd });
 	try {
-		const sent = await sendLinkPosts([data], (message) =>
+		const sent = await sendLinkPosts([hydrated], (message) =>
 			ctx.replyWithRichMessage(
 				notice ? notice.appendTo(message) : message,
 				replyExtra,
@@ -319,9 +321,10 @@ async function answerGuestRichMessageWithFallback(
 	text: string,
 	forceAd = false,
 ) {
+	const [hydrated] = await hydrateAuthorAvatars(ctx, [data]);
 	const notice = await reserveDeveloperNotice(ctx, { force: forceAd });
 	try {
-		const sent = await sendRichMessageWithFallback(data, async (next) => {
+		const sent = await sendRichMessageWithFallback(hydrated, async (next) => {
 			const cleanMessage = buildRichMessage(next);
 			await notice?.prepare(cleanMessage);
 			const guestResult = buildGuestRichArticleResult(

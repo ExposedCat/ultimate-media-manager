@@ -19,6 +19,8 @@ export type PostCaptionMeta = {
 	authorHandle?: string;
 	authorName?: string;
 	authorVerified?: boolean;
+	authorAvatar?: string;
+	authorAvatarEmojiId?: string;
 	createdAt?: string;
 	likeCount?: number;
 	commentCount?: number;

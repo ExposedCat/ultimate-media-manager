@@ -38,7 +38,11 @@ test("preserves nested X metadata and media ownership", () => {
 		],
 		metadata: {
 			text: "Outer text",
-			author: { handle: "outer", name: "Outer Name" },
+			author: {
+				handle: "outer",
+				name: "Outer Name",
+				avatar: "https://pbs.twimg.com/profile_images/1/outer_200x200.jpg",
+			},
 			extra: {
 				quotedTweet: {
 					id: "90",
@@ -60,6 +64,7 @@ test("preserves nested X metadata and media ownership", () => {
 		authorHandle: "outer",
 		authorName: "Outer Name",
 		authorVerified: undefined,
+		authorAvatar: "https://pbs.twimg.com/profile_images/1/outer_200x200.jpg",
 		createdAt: undefined,
 		parentPost: undefined,
 		likeCount: undefined,
