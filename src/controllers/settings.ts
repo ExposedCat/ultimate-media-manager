@@ -22,7 +22,7 @@ type SettingOption = {
 
 const SETTING_COMMAND_PATTERN = /^set_([a-z0-9]+)_(on|off)$/;
 const CLIP_OFFSET_CALLBACK = new RegExp(
-	`^settings:clip:(before|after):(${YOUTUBE_CLIP_OFFSETS.join("|")})$`,
+	`^settings:clip:after:(${YOUTUBE_CLIP_OFFSETS.join("|")})$`,
 );
 
 const OPTIONS: SettingOption[] = [
@@ -160,20 +160,14 @@ function renderYoutubeClip(
 			ctx.i18n.t(`clipUnit.${unit}`),
 		),
 	);
-	const offsets = (side: "before" | "after", sign: string) =>
-		YOUTUBE_CLIP_OFFSETS.map((offset) =>
-			choiceButton(
-				offset === clip[side],
-				`settings:clip:${side}:${offset}`,
-				`${sign}${offset}${clip.unit}`,
-			),
-		);
-	return [
-		toggle,
-		buttonRow(units),
-		buttonRow(offsets("before", "−")),
-		buttonRow(offsets("after", "+")),
-	];
+	const offsets = YOUTUBE_CLIP_OFFSETS.map((offset) =>
+		choiceButton(
+			offset === clip.after,
+			`settings:clip:after:${offset}`,
+			`+${offset}${clip.unit}`,
+		),
+	);
+	return [toggle, buttonRow(units), buttonRow(offsets)];
 }
 
 function buttonRow(buttons: string[]): string {
@@ -298,12 +292,8 @@ settingsController.callbackQuery(/^settings:/, async (ctx) => {
 		key = "youtubeClip";
 		value = { ...clip, unit: clipUnit };
 	} else if (clipOffset) {
-		const offset = Number(clipOffset[2]);
 		key = "youtubeClip";
-		value =
-			clipOffset[1] === "before"
-				? { ...clip, before: offset }
-				: { ...clip, after: offset };
+		value = { ...clip, after: Number(clipOffset[1]) };
 	} else if (option) {
 		if (option.adminOnly && !isAdmin(ctx.from.id)) {
 			await ctx.answerCallbackQuery({

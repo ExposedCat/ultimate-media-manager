@@ -10,7 +10,7 @@ import type {
 export const DEFAULT_SETTINGS: Settings = {
 	languages: ["en"],
 	slideshowDelay: 1,
-	youtubeClip: { enabled: false, unit: "m", before: 1, after: 1 },
+	youtubeClip: { enabled: true, unit: "s", after: 30 },
 	cleanup: true,
 	captionReddit: true,
 	captionSoundcloud: true,

@@ -2,13 +2,12 @@ import type { MediaClip } from "@postfetch/core";
 
 import type { YoutubeClipSettings, YoutubeClipUnit } from "../types/database.ts";
 
-export const YOUTUBE_CLIP_OFFSETS = [0, 1, 2, 5, 10, 30];
+export const YOUTUBE_CLIP_OFFSETS = [1, 2, 5, 10, 30];
 export const YOUTUBE_CLIP_UNITS: YoutubeClipUnit[] = ["s", "m"];
 
 const UNIT_SECONDS: Record<YoutubeClipUnit, number> = { s: 1, m: 60 };
 const TIMECODE_PATTERN = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/;
-const OFFSETS_PATTERN =
-	/^[ \t]+([+-]?)(\d+)([sm]?)(?:[ \t]+([+-]?)(\d+)([sm]?))?(?=$|\s)/;
+const LENGTH_PATTERN = /^[ \t]+\+?(\d+)([sm]?)(?=$|\s)/;
 
 export function youtubeTimecode(url: string): number | null {
 	const parsed = new URL(url);
@@ -26,22 +25,15 @@ function isUnit(value: string): value is YoutubeClipUnit {
 	return value in UNIT_SECONDS;
 }
 
-/** Read `-1 2`, `2 -1m` or `-30s` after a link: negative is before the timecode, positive after. */
-function offsetsAfterLink(
+/** Read `30`, `+30s` or `2m` after a link: how long the clip runs from the timecode. */
+function lengthAfterLink(
 	suffix: string,
 	defaultUnit: YoutubeClipUnit,
-): { before?: number; after?: number } {
-	const match = suffix.match(OFFSETS_PATTERN);
-	const offsets: { before?: number; after?: number } = {};
-	if (!match) return offsets;
-	for (const [sign, amount, unit] of [match.slice(1, 4), match.slice(4, 7)]) {
-		if (amount === undefined) continue;
-		const seconds =
-			Number(amount) * UNIT_SECONDS[isUnit(unit) ? unit : defaultUnit];
-		if (sign === "-") offsets.before ??= seconds;
-		else offsets.after ??= seconds;
-	}
-	return offsets;
+): number | null {
+	const match = suffix.match(LENGTH_PATTERN);
+	if (!match) return null;
+	const [, amount, unit] = match;
+	return Number(amount) * UNIT_SECONDS[isUnit(unit) ? unit : defaultUnit];
 }
 
 export function youtubeClip(
@@ -52,12 +44,8 @@ export function youtubeClip(
 	if (!settings.enabled) return null;
 	const timecode = youtubeTimecode(url);
 	if (timecode === null) return null;
-	const offsets = offsetsAfterLink(suffix ?? "", settings.unit);
-	const unitSeconds = UNIT_SECONDS[settings.unit];
-	const start = Math.max(
-		0,
-		timecode - (offsets.before ?? settings.before * unitSeconds),
-	);
-	const end = timecode + (offsets.after ?? settings.after * unitSeconds);
-	return end > start ? { start, duration: end - start } : null;
+	const duration =
+		lengthAfterLink(suffix ?? "", settings.unit) ??
+		settings.after * UNIT_SECONDS[settings.unit];
+	return duration > 0 ? { start: timecode, duration } : null;
 }

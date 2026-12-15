@@ -6,8 +6,7 @@ export type YoutubeClipUnit = "s" | "m";
 export type YoutubeClipSettings = {
 	enabled: boolean;
 	unit: YoutubeClipUnit;
-	/** Default offsets around a link's timecode, in `unit`. */
-	before: number;
+	/** Default clip length after a link's timecode, in `unit`. */
 	after: number;
 };
 

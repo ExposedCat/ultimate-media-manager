@@ -177,7 +177,9 @@ test("settings show status buttons and delay choices without command links", asy
 	expect(html).toContain('<p>option.cleanup <tg-button type="callback_data" style="success" data="settings:toggle:clp">Enabled</tg-button></p>');
 	expect(html.includes("settings:toggle:err")).toEqual(false);
 	expect(html).toContain('style="primary" data="settings:delay:5">5s</tg-button>');
-	expect((html.match(/<tg-button-row>/g) ?? []).length).toEqual(2);
+	expect(html).toContain('style="primary" data="settings:clip:unit:s">clipUnit.s</tg-button>');
+	expect(html).toContain('style="primary" data="settings:clip:after:30">+30s</tg-button>');
+	expect((html.match(/<tg-button-row>/g) ?? []).length).toEqual(4);
 	expect(html).toContain('<p>option.slideshow <tg-button type="callback_data" style="success" data="settings:toggle:sld">Enabled</tg-button></p>\n<tg-button-row>');
 	for (let seconds = 1; seconds <= 10; seconds++)
 		expect(html).toContain(`data="settings:delay:${seconds}">${seconds}s</tg-button>`);
@@ -238,7 +240,7 @@ test("slideshow clicks toggle off/default on and select any valid delay", async 
 
 test("YouTube clip clicks toggle the feature without losing its unit and offsets", async () => {
 	const toggle = callbackContext("settings:toggle:clip", "group");
-	const chosen = { unit: "s" as const, before: 30, after: 5 };
+	const chosen = { unit: "s" as const, after: 5 };
 	const chat = toggle.ctx.objects.chat;
 	if (!chat) throw new Error("Missing chat");
 	chat.settings = { ...chat.settings, youtubeClip: { enabled: false, ...chosen } };
@@ -252,16 +254,15 @@ test("YouTube clip clicks toggle the feature without losing its unit and offsets
 		expect(html.includes("settings:clip:")).toEqual(enabled);
 		if (enabled) {
 			expect(html).toContain('style="primary" data="settings:clip:unit:s">clipUnit.s</tg-button>');
-			expect(html).toContain('style="primary" data="settings:clip:before:30">−30s</tg-button>');
+			expect(html).not.toContain("settings:clip:before");
 			expect(html).toContain('style="primary" data="settings:clip:after:5">+5s</tg-button>');
 		}
 	}
 });
 
-test("YouTube clip clicks select a unit and either offset", async () => {
+test("YouTube clip clicks select a unit and a length", async () => {
 	for (const [data, change] of [
 		["settings:clip:unit:s", { unit: "s" }],
-		["settings:clip:before:0", { before: 0 }],
 		["settings:clip:after:30", { after: 30 }],
 	] as const) {
 		const { ctx, writes, answers } = callbackContext(data);
@@ -324,7 +325,8 @@ test("malformed callback values are acknowledged without changing settings", asy
 		"settings:delay:01",
 		"settings:toggle:clp:extra",
 		"settings:clip:unit:h",
-		"settings:clip:before:3",
+		"settings:clip:before:1",
+		"settings:clip:after:0",
 		"settings:clip:after:01",
 		"settings:clip:after:-1",
 	]) {
