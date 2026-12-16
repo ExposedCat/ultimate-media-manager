@@ -1,21 +1,12 @@
 import type { InputRichMessageWithoutUpload } from "grammy/types";
 import type { Collection } from "mongodb";
 
-export type YoutubeClipUnit = "s" | "m";
-
-export type YoutubeClipSettings = {
-	enabled: boolean;
-	unit: YoutubeClipUnit;
-	/** Default clip length after a link's timecode, in `unit`. */
-	after: number;
-};
-
 export type Settings = {
 	/** Allowed original X text languages, ordered by translation preference. */
 	languages: string[];
 	/** Seconds per slideshow item. Zero disables video conversion. */
 	slideshowDelay: number;
-	youtubeClip: YoutubeClipSettings;
+	youtubeClip: boolean;
 	cleanup: boolean;
 	captionReddit: boolean;
 	captionSoundcloud: boolean;

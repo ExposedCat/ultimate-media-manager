@@ -1,13 +1,12 @@
 import type { MediaClip } from "@postfetch/core";
 
-import type { YoutubeClipSettings, YoutubeClipUnit } from "../types/database.ts";
+export const DEFAULT_YOUTUBE_CLIP_SECONDS = 30;
 
-export const YOUTUBE_CLIP_OFFSETS = [1, 2, 5, 10, 30];
-export const YOUTUBE_CLIP_UNITS: YoutubeClipUnit[] = ["s", "m"];
-
-const UNIT_SECONDS: Record<YoutubeClipUnit, number> = { s: 1, m: 60 };
 const TIMECODE_PATTERN = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/;
-const LENGTH_PATTERN = /^[ \t]+\+?(\d+)([sm]?)(?=$|\s)/;
+const COLON_LENGTH_PATTERN = /^[ \t]+\+?(\d+):(\d{2})(?::(\d{2}))?(?=$|\s)/;
+const UNIT_LENGTH_PATTERN =
+	/^[ \t]+\+?(?:(\d+)h(?:[ \t]+(?=\d+[ms]))?)?(?:(\d+)m(?:[ \t]+(?=\d+s))?)?(?:(\d+)s)?(?=$|\s)/i;
+const BARE_LENGTH_PATTERN = /^[ \t]+\+?(\d+)(?=$|\s)/;
 
 export function youtubeTimecode(url: string): number | null {
 	const parsed = new URL(url);
@@ -21,31 +20,40 @@ export function youtubeTimecode(url: string): number | null {
 	return Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
 }
 
-function isUnit(value: string): value is YoutubeClipUnit {
-	return value in UNIT_SECONDS;
-}
+/** Read a forward duration after a link (`30`, `2`, `1m 35s`, `1:35`): bare numbers under 10 mean minutes, 10+ mean seconds. */
+function lengthAfterLink(suffix: string): number | null {
+	const colon = suffix.match(COLON_LENGTH_PATTERN);
+	if (colon) {
+		const [, first, second, third] = colon;
+		return third !== undefined
+			? Number(first) * 3600 + Number(second) * 60 + Number(third)
+			: Number(first) * 60 + Number(second);
+	}
 
-/** Read `30`, `+30s` or `2m` after a link: how long the clip runs from the timecode. */
-function lengthAfterLink(
-	suffix: string,
-	defaultUnit: YoutubeClipUnit,
-): number | null {
-	const match = suffix.match(LENGTH_PATTERN);
-	if (!match) return null;
-	const [, amount, unit] = match;
-	return Number(amount) * UNIT_SECONDS[isUnit(unit) ? unit : defaultUnit];
+	const unit = suffix.match(UNIT_LENGTH_PATTERN);
+	if (
+		unit &&
+		(unit[1] !== undefined || unit[2] !== undefined || unit[3] !== undefined)
+	) {
+		const [, hours = "0", minutes = "0", seconds = "0"] = unit;
+		return Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+	}
+
+	const bare = suffix.match(BARE_LENGTH_PATTERN);
+	if (!bare) return null;
+	const amount = Number(bare[1]);
+	return amount < 10 ? amount * 60 : amount;
 }
 
 export function youtubeClip(
 	url: string,
 	suffix: string | null,
-	settings: YoutubeClipSettings,
+	enabled: boolean,
 ): MediaClip | null {
-	if (!settings.enabled) return null;
+	if (!enabled) return null;
 	const timecode = youtubeTimecode(url);
 	if (timecode === null) return null;
 	const duration =
-		lengthAfterLink(suffix ?? "", settings.unit) ??
-		settings.after * UNIT_SECONDS[settings.unit];
+		lengthAfterLink(suffix ?? "") ?? DEFAULT_YOUTUBE_CLIP_SECONDS;
 	return duration > 0 ? { start: timecode, duration } : null;
 }

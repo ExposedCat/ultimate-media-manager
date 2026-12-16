@@ -177,9 +177,9 @@ test("settings show status buttons and delay choices without command links", asy
 	expect(html).toContain('<p>option.cleanup <tg-button type="callback_data" style="success" data="settings:toggle:clp">Enabled</tg-button></p>');
 	expect(html.includes("settings:toggle:err")).toEqual(false);
 	expect(html).toContain('style="primary" data="settings:delay:5">5s</tg-button>');
-	expect(html).toContain('style="primary" data="settings:clip:unit:s">clipUnit.s</tg-button>');
-	expect(html).toContain('style="primary" data="settings:clip:after:30">+30s</tg-button>');
-	expect((html.match(/<tg-button-row>/g) ?? []).length).toEqual(4);
+	expect(html).toContain('<p>option.youtubeClip <tg-button type="callback_data" style="success" data="settings:toggle:clip">Enabled</tg-button></p>');
+	expect(html.includes("settings:clip:")).toEqual(false);
+	expect((html.match(/<tg-button-row>/g) ?? []).length).toEqual(2);
 	expect(html).toContain('<p>option.slideshow <tg-button type="callback_data" style="success" data="settings:toggle:sld">Enabled</tg-button></p>\n<tg-button-row>');
 	for (let seconds = 1; seconds <= 10; seconds++)
 		expect(html).toContain(`data="settings:delay:${seconds}">${seconds}s</tg-button>`);
@@ -196,6 +196,7 @@ test("status clicks persist each boolean setting and update the original message
 			["cptw", "captionTwitter"],
 			["cpyt", "captionYoutube"],
 			["cppn", "captionPinterest"],
+			["clip", "youtubeClip"],
 		]) {
 			const { ctx, writes, replies, edits, answers } = callbackContext(
 				`settings:toggle:${id}`,
@@ -235,42 +236,6 @@ test("slideshow clicks toggle off/default on and select any valid delay", async 
 		expect(responseSlideshowDelay(ctx)).toEqual(seconds);
 		expect(edits[0].html ?? "").toContain(`style="${seconds ? "success" : "danger"}" data="settings:toggle:sld">${seconds ? "Enabled" : "Disabled"}`);
 		expect(answers.length).toEqual(1);
-	}
-});
-
-test("YouTube clip clicks toggle the feature without losing its unit and offsets", async () => {
-	const toggle = callbackContext("settings:toggle:clip", "group");
-	const chosen = { unit: "s" as const, after: 5 };
-	const chat = toggle.ctx.objects.chat;
-	if (!chat) throw new Error("Missing chat");
-	chat.settings = { ...chat.settings, youtubeClip: { enabled: false, ...chosen } };
-	for (const enabled of [true, false]) {
-		await settingsController.middleware()(toggle.ctx, () => Promise.resolve());
-		expect(toggle.writes.at(-1)?.update).toEqual({
-			$set: { "settings.youtubeClip": { enabled, ...chosen } },
-		});
-		const html = toggle.edits.at(-1)?.html ?? "";
-		expect(html).toContain(`style="${enabled ? "success" : "danger"}" data="settings:toggle:clip"`);
-		expect(html.includes("settings:clip:")).toEqual(enabled);
-		if (enabled) {
-			expect(html).toContain('style="primary" data="settings:clip:unit:s">clipUnit.s</tg-button>');
-			expect(html).not.toContain("settings:clip:before");
-			expect(html).toContain('style="primary" data="settings:clip:after:5">+5s</tg-button>');
-		}
-	}
-});
-
-test("YouTube clip clicks select a unit and a length", async () => {
-	for (const [data, change] of [
-		["settings:clip:unit:s", { unit: "s" }],
-		["settings:clip:after:30", { after: 30 }],
-	] as const) {
-		const { ctx, writes, answers } = callbackContext(data);
-		await settingsController.middleware()(ctx, () => Promise.resolve());
-		expect(writes[0].update).toEqual({
-			$set: { "settings.youtubeClip": { ...DEFAULT_SETTINGS.youtubeClip, ...change } },
-		});
-		expect(answers).toEqual([undefined]);
 	}
 });
 
@@ -324,8 +289,10 @@ test("malformed callback values are acknowledged without changing settings", asy
 		"settings:delay:1.5",
 		"settings:delay:01",
 		"settings:toggle:clp:extra",
+		"settings:clip:unit:s",
 		"settings:clip:unit:h",
 		"settings:clip:before:1",
+		"settings:clip:after:30",
 		"settings:clip:after:0",
 		"settings:clip:after:01",
 		"settings:clip:after:-1",
@@ -457,6 +424,37 @@ test("old stored settings inherit the slideshow default without losing preferenc
 	expect(slideshowDelay({})).toEqual(1);
 	for (const value of [-1, 11, 1.5, Number.NaN])
 		expect(slideshowDelay({ slideshowDelay: value })).toEqual(1);
+});
+
+test("legacy object youtubeClip settings normalize to their enabled boolean", async () => {
+	const db = {
+		chat: {
+			findOneAndUpdate: () =>
+				Promise.resolve({
+					ok: 1,
+					value: {
+						chatId: -42,
+						title: "Legacy",
+						settings: {
+							youtubeClip: { enabled: false, unit: "m", before: 1, after: 1 },
+						},
+					},
+				}),
+		},
+		userSettings: {
+			findOne: () =>
+				Promise.resolve({
+					userId: 42,
+					settings: {
+						youtubeClip: { enabled: true, unit: "s", after: 30 },
+					},
+				}),
+		},
+	} as unknown as Database;
+	const chat = await getOrCreateChat({ db, chatId: -42, title: "Legacy" });
+	const user = await getUserSettings({ db, userId: 42 });
+	expect(chat.settings.youtubeClip).toEqual(false);
+	expect(user?.settings.youtubeClip).toEqual(true);
 });
 
 test("guest slideshow settings prefer the receiver, then the sender, then the default", () => {
