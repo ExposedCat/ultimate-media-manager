@@ -10,7 +10,7 @@ import type {
 export const DEFAULT_SETTINGS: Settings = {
 	languages: ["en"],
 	slideshowDelay: 1,
-	youtubeClip: { enabled: false, unit: "m", before: 1, after: 1 },
+	youtubeClip: true,
 	cleanup: true,
 	captionReddit: true,
 	captionSoundcloud: true,
@@ -38,6 +38,24 @@ async function createChat(args: {
 	return chatObject;
 }
 
+type StoredSettings = Partial<Omit<Settings, "youtubeClip">> & {
+	youtubeClip?: boolean | { enabled?: boolean };
+};
+
+function mergeSettings(stored?: StoredSettings): Settings {
+	const merged = { ...DEFAULT_SETTINGS, ...stored };
+	const clip = stored?.youtubeClip;
+	return {
+		...merged,
+		youtubeClip:
+			typeof clip === "boolean"
+				? clip
+				: typeof clip?.enabled === "boolean"
+					? clip.enabled
+					: DEFAULT_SETTINGS.youtubeClip,
+	};
+}
+
 export async function getOrCreateChat(args: {
 	db: Database;
 	chatId: number;
@@ -52,7 +70,7 @@ export async function getOrCreateChat(args: {
 	if (chat.ok && chat.value) {
 		return {
 			...chat.value,
-			settings: { ...DEFAULT_SETTINGS, ...chat.value.settings },
+			settings: mergeSettings(chat.value.settings as StoredSettings),
 		};
 	}
 
@@ -76,7 +94,7 @@ export async function getUserSettings(args: {
 }): Promise<UserSettings | null> {
 	const user = await args.db.userSettings.findOne({ userId: args.userId });
 	return user
-		? { ...user, settings: { ...DEFAULT_SETTINGS, ...user.settings } }
+		? { ...user, settings: mergeSettings(user.settings as StoredSettings) }
 		: null;
 }
 

@@ -8,14 +8,6 @@ import { setupControllers } from "../src/config/bot.ts";
 import { DEFAULT_SETTINGS } from "../src/services/chat.ts";
 import { youtubeClip, youtubeTimecode } from "../src/services/youtube-clip.ts";
 import type { CustomContext } from "../src/types/context.ts";
-import type { YoutubeClipSettings } from "../src/types/database.ts";
-
-const minutes: YoutubeClipSettings = {
-	enabled: true,
-	unit: "m",
-	before: 1,
-	after: 2,
-};
 
 test("reads YouTube timecodes in every link form", () => {
 	for (const [url, seconds] of [
@@ -31,22 +23,51 @@ test("reads YouTube timecodes in every link form", () => {
 	}
 });
 
-test("clips around the timecode with default offsets, signed overrides in any order and explicit units", () => {
+test("clips forward from the timecode using bare-number unit heuristic, compound durations, or 30s default", () => {
 	const url = "https://youtu.be/abcdefghijk?t=600";
-	expect(youtubeClip(url, null, minutes)).toEqual({ start: 540, duration: 180 });
-	expect(youtubeClip(url, " -3 5", minutes)).toEqual({ start: 420, duration: 480 });
-	expect(youtubeClip(url, " 5 -3", minutes)).toEqual({ start: 420, duration: 480 });
-	expect(youtubeClip(url, " -1m 30s", { ...minutes, unit: "s" })).toEqual({ start: 540, duration: 90 });
-	expect(youtubeClip(url, " -30s", minutes)).toEqual({ start: 570, duration: 150 });
-	expect(youtubeClip(url, " -1 2 look at this", minutes)).toEqual({ start: 540, duration: 180 });
-	expect(youtubeClip(url, " -20m 1m", minutes)).toEqual({ start: 0, duration: 660 });
+	expect(youtubeClip(url, null, true)).toEqual({ start: 600, duration: 30 });
+	expect(youtubeClip(url, " look at this", true)).toEqual({ start: 600, duration: 30 });
+	expect(youtubeClip(url, " 1", true)).toEqual({ start: 600, duration: 60 });
+	expect(youtubeClip(url, " 5", true)).toEqual({ start: 600, duration: 300 });
+	expect(youtubeClip(url, " +5", true)).toEqual({ start: 600, duration: 300 });
+	expect(youtubeClip(url, " 9", true)).toEqual({ start: 600, duration: 540 });
+	expect(youtubeClip(url, " 10", true)).toEqual({ start: 600, duration: 10 });
+	expect(youtubeClip(url, " 30", true)).toEqual({ start: 600, duration: 30 });
+	expect(youtubeClip(url, " 90", true)).toEqual({ start: 600, duration: 90 });
+	expect(youtubeClip(url, " 5s", true)).toEqual({ start: 600, duration: 5 });
+	expect(youtubeClip(url, " 35s", true)).toEqual({ start: 600, duration: 35 });
+	expect(youtubeClip(url, " 2m", true)).toEqual({ start: 600, duration: 120 });
+	expect(youtubeClip(url, " 15m", true)).toEqual({ start: 600, duration: 900 });
+	expect(youtubeClip(url, " 1m 35s", true)).toEqual({ start: 600, duration: 95 });
+	expect(youtubeClip(url, " 1m35s", true)).toEqual({ start: 600, duration: 95 });
+	expect(youtubeClip(url, " 1M 35S", true)).toEqual({ start: 600, duration: 95 });
+	expect(youtubeClip(url, " +1m 35s", true)).toEqual({ start: 600, duration: 95 });
+	expect(youtubeClip(url, " 1h 2m 3s", true)).toEqual({ start: 600, duration: 3723 });
+	expect(youtubeClip(url, " 1h2m3s", true)).toEqual({ start: 600, duration: 3723 });
+	expect(youtubeClip(url, " 1h 30s", true)).toEqual({ start: 600, duration: 3630 });
+	expect(youtubeClip(url, " 1:35", true)).toEqual({ start: 600, duration: 95 });
+	expect(youtubeClip(url, " 0:45", true)).toEqual({ start: 600, duration: 45 });
+	expect(youtubeClip(url, " 1:02:03", true)).toEqual({ start: 600, duration: 3723 });
+	expect(youtubeClip(url, " 3 look at this", true)).toEqual({ start: 600, duration: 180 });
+	expect(youtubeClip(url, " 1m 35s look at this", true)).toEqual({ start: 600, duration: 95 });
+	expect(youtubeClip(url, " 1m 2 look at this", true)).toEqual({ start: 600, duration: 60 });
+	expect(youtubeClip(url, " -1 3", true)).toEqual({ start: 600, duration: 30 });
+	expect(youtubeClip(url, " -30s", true)).toEqual({ start: 600, duration: 30 });
+	expect(youtubeClip(url, " -1m 35s", true)).toEqual({ start: 600, duration: 30 });
 });
 
-test("leaves the whole video when clips are off, the link has no timecode or the window is empty", () => {
+test("defaults to 30-second clips", () => {
+	expect(youtubeClip("https://youtu.be/abcdefghijk?t=90", null, DEFAULT_SETTINGS.youtubeClip)).toEqual({ start: 90, duration: 30 });
+});
+
+test("leaves the whole video when clips are off, the link has no timecode or the length is zero", () => {
 	const url = "https://youtu.be/abcdefghijk?t=600";
-	expect(youtubeClip(url, " -1 2", { ...minutes, enabled: false })).toBeNull();
-	expect(youtubeClip("https://youtu.be/abcdefghijk", " -1 2", minutes)).toBeNull();
-	expect(youtubeClip(url, " -0 0", minutes)).toBeNull();
+	expect(youtubeClip(url, " 2", false)).toBeNull();
+	expect(youtubeClip("https://youtu.be/abcdefghijk", " 2", true)).toBeNull();
+	expect(youtubeClip(url, " 0", true)).toBeNull();
+	expect(youtubeClip(url, " 0s", true)).toBeNull();
+	expect(youtubeClip(url, " 0m 0s", true)).toBeNull();
+	expect(youtubeClip(url, " 0:00", true)).toBeNull();
 });
 
 const botInfo = {
@@ -84,7 +105,7 @@ async function probeDuration(path: string): Promise<number> {
 	return Number(result.stdout.toString().trim());
 }
 
-test("a timecoded @vid link downloads only the fragments around the timecode and sends that clip", async () => {
+test("a timecoded @vid link downloads only the fragments after the timecode and sends that clip", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "umm-clip-"));
 	const originalFetch = globalThis.fetch;
 	try {
@@ -140,7 +161,7 @@ test("a timecoded @vid link downloads only the fragments around the timecode and
 			},
 		});
 		const url = "https://youtu.be/abcdefghijk?t=30";
-		const text = `${url} -5 15`;
+		const text = `${url} 15`;
 		const ctx = new Context(
 			{
 				update_id: 1,
@@ -164,7 +185,7 @@ test("a timecoded @vid link downloads only the fragments around the timecode and
 				chat: {
 					settings: {
 						...DEFAULT_SETTINGS,
-						youtubeClip: { enabled: true, unit: "s", before: 10, after: 10 },
+						youtubeClip: true,
 					},
 				},
 			},
@@ -176,7 +197,7 @@ test("a timecoded @vid link downloads only the fragments around the timecode and
 		expect(calls).toContain("sendRichMessage");
 		const video = uploads.reduce((largest, upload) => (upload.length > largest.length ? upload : largest));
 		await Bun.write(join(directory, "sent.mp4"), video);
-		expect(Math.abs((await probeDuration(join(directory, "sent.mp4"))) - 20)).toBeLessThan(0.5);
+		expect(Math.abs((await probeDuration(join(directory, "sent.mp4"))) - 15)).toBeLessThan(0.5);
 
 		const mediaReads = reads.filter((read) => read.from > 0);
 		expect(mediaReads.map((read) => read.track).sort()).toEqual(["audio", "video"]);

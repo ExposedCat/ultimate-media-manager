@@ -7,7 +7,7 @@ import type { Settings } from "../src/types/database.ts";
 const settings: Settings = {
 	languages: ["en"],
 	slideshowDelay: 1,
-	youtubeClip: { enabled: false, unit: "m", before: 1, after: 1 },
+	youtubeClip: false,
 	cleanup: true,
 	captionReddit: true,
 	captionSoundcloud: true,
