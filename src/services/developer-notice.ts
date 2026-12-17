@@ -126,10 +126,24 @@ export type DeveloperNoticeReservation = {
 	rollback(): Promise<void>;
 };
 
-export function buildDeveloperNoticeHtml(_callbackData: string) {
+export type DeveloperNoticeChatType = "private" | "group" | "supergroup";
+
+const PRIVATE_DEVELOPER_NOTICE_TEXT =
+	"See @Lifebox_Public for amazing chat mood tracking. No ads, no subs, 100% free.";
+const GROUP_DEVELOPER_NOTICE_TEXT =
+	"📊 Add @Lifebox_Robot for amazing chat statistics. No ads, no subs, 100% free.";
+
+export function buildDeveloperNoticeHtml(
+	_callbackData: string,
+	chatType: DeveloperNoticeChatType,
+) {
+	const text =
+		chatType === "private"
+			? PRIVATE_DEVELOPER_NOTICE_TEXT
+			: GROUP_DEVELOPER_NOTICE_TEXT;
 	return [
 		"<blockquote>",
-		"<p>📊 Add @Lifebox_Robot for amazing chat statistics. No ads, no subs, 100% free.</p>",
+		`<p>${text}</p>`,
 		"<cite>Developer Notice</cite>",
 		"</blockquote>",
 	].join("\n");
@@ -137,8 +151,8 @@ export function buildDeveloperNoticeHtml(_callbackData: string) {
 
 export function appendDeveloperNotice<
 	T extends InputRichMessage | InputRichMessageWithoutUpload,
->(message: T, callbackData: string): T {
-	const noticeHtml = buildDeveloperNoticeHtml(callbackData);
+>(message: T, callbackData: string, chatType: DeveloperNoticeChatType): T {
+	const noticeHtml = buildDeveloperNoticeHtml(callbackData, chatType);
 	return {
 		...message,
 		html: [message.html, noticeHtml].filter(Boolean).join("\n"),
@@ -571,11 +585,11 @@ export async function reserveDeveloperNotice(
 	const autoEnabled = options.autoEnabled ?? DEVELOPER_NOTICE_AUTO_ENABLED;
 	if (!chat || (!force && !autoEnabled) || (!db && !force)) return null;
 
+	if (chat.type === "channel") return null;
 	const isGuest = Boolean(ctx.guestMessage);
 	const isGroupChat = chat.type === "group" || chat.type === "supergroup";
 	const isGroup = !isGuest && isGroupChat;
 	if (!force && !isGuest && !isGroup) return null;
-	if (force && chat.type === "channel") return null;
 
 	const mode: DeveloperNoticeMode = isGuest ? "guest" : "group";
 	const now = options.now ?? new Date();
@@ -661,7 +675,8 @@ export async function reserveDeveloperNotice(
 	return {
 		mode,
 		callbackData,
-		appendTo: (message) => appendDeveloperNotice(message, callbackData),
+		appendTo: (message) =>
+			appendDeveloperNotice(message, callbackData, chat.type),
 		prepare: async (cleanMessage) => {
 			if (mode !== "guest" || !noticeId || !db) return;
 			try {

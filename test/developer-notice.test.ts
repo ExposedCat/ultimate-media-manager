@@ -711,6 +711,9 @@ test("downloadMatchedUrl auto-injects developer notice on first daily post and s
 		expect(
 			await downloadMatchedUrl(groupCtx, url, { type: "twitter", match: /x\.com/ }),
 		).toEqual(true);
+		expect(sentGroupHtml[0]).toContain(
+			"📊 Add @Lifebox_Robot for amazing chat statistics. No ads, no subs, 100% free.",
+		);
 		expect(sentGroupHtml[0]).toContain("<cite>Developer Notice</cite>");
 		expect(sentGroupHtml[0]).not.toContain("Dismiss");
 
@@ -738,6 +741,9 @@ test("downloadMatchedUrl auto-injects developer notice on first daily post and s
 			{ type: "twitter", match: /x\.com/ },
 		);
 		expect(guestSent).toEqual(true);
+		expect(sentGuestHtml[0]).toContain(
+			"See @Lifebox_Public for amazing chat mood tracking. No ads, no subs, 100% free.",
+		);
 		expect(sentGuestHtml[0]).toContain("<cite>Developer Notice</cite>");
 		expect(sentGuestHtml[0]).not.toContain("Dismiss");
 		expect(notices.size).toEqual(1);
@@ -804,6 +810,9 @@ test("link a flag forces developer notice immediately without incrementing regul
 			messageWithFlag,
 		);
 		expect(groupSent).toEqual(true);
+		expect(sentGroupHtml[0]).toContain(
+			"📊 Add @Lifebox_Robot for amazing chat statistics. No ads, no subs, 100% free.",
+		);
 		expect(sentGroupHtml[0]).toContain("<cite>Developer Notice</cite>");
 		expect(sentGroupHtml[0]).not.toContain("Dismiss");
 		expect(counters.size).toEqual(0);
@@ -829,6 +838,9 @@ test("link a flag forces developer notice immediately without incrementing regul
 			messageWithFlag,
 		);
 		expect(guestSent).toEqual(true);
+		expect(sentGuestHtml[0]).toContain(
+			"See @Lifebox_Public for amazing chat mood tracking. No ads, no subs, 100% free.",
+		);
 		expect(sentGuestHtml[0]).toContain("<cite>Developer Notice</cite>");
 		expect(sentGuestHtml[0]).not.toContain("Dismiss");
 		expect(notices.size).toEqual(1);
@@ -901,7 +913,24 @@ test("skips automatic notices in group and guest-group chats present in Lifebox 
 			{ now, lifeboxSqlitePath: sqlitePath },
 		);
 		expect(targetRes?.callbackData).toMatch(/^dn:g:/);
+		expect(targetRes?.appendTo({ html: "<p>Post</p>" }).html).toContain(
+			"📊 Add @Lifebox_Robot for amazing chat statistics. No ads, no subs, 100% free.",
+		);
 		expect(counters.get(-1009999999)?.mediaCount).toEqual(1);
+
+		const guestGroupTargetRes = await reserveDeveloperNotice(
+			{
+				chat: { id: -1009999998, type: "supergroup", title: "Guest Group" } as CustomContext["chat"],
+				guestMessage: { message_id: 1 } as CustomContext["guestMessage"],
+				from: { id: 1, is_bot: false, first_name: "A" },
+				db,
+			},
+			{ now, lifeboxSqlitePath: sqlitePath },
+		);
+		expect(guestGroupTargetRes?.callbackData).toMatch(/^dn:q:/);
+		expect(guestGroupTargetRes?.appendTo({ html: "<p>Post</p>" }).html).toContain(
+			"📊 Add @Lifebox_Robot for amazing chat statistics. No ads, no subs, 100% free.",
+		);
 
 		// Newly added group is picked up after cache TTL expires
 		writer.run("INSERT INTO groups VALUES (-1009999999, 0, 0, 1)");
