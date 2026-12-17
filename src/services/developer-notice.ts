@@ -126,11 +126,11 @@ export type DeveloperNoticeReservation = {
 	rollback(): Promise<void>;
 };
 
-export function buildDeveloperNoticeHtml(callbackData: string) {
+export function buildDeveloperNoticeHtml(_callbackData: string) {
 	return [
 		"<blockquote>",
-		"<p>See @Lifebox_Public for amazing chat mood tracking. No ads, no subs, 100% free.</p>",
-		`<cite>Developer Notice <tg-button type="callback_data" data="${callbackData}">Dismiss</tg-button></cite>`,
+		"<p>📊 Add @Lifebox_Robot for amazing chat statistics. No ads, no subs, 100% free.</p>",
+		"<cite>Developer Notice</cite>",
 		"</blockquote>",
 	].join("\n");
 }

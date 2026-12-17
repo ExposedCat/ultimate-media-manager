@@ -209,11 +209,10 @@ test("injects notice on 1st, 30th, and 60th media daily and resets at midnight",
 			if (i === 1) {
 				const appended = res.appendTo({ html: "<p>Post</p>" });
 				expect(appended.html).toContain(
-					"See @Lifebox_Public for amazing chat mood tracking. No ads, no subs, 100% free.",
+					"📊 Add @Lifebox_Robot for amazing chat statistics. No ads, no subs, 100% free.",
 				);
-				expect(appended.html).toContain(
-					`<cite>Developer Notice <tg-button type="callback_data" data="${res.callbackData}">Dismiss</tg-button></cite>`,
-				);
+				expect(appended.html).toContain("<cite>Developer Notice</cite>");
+				expect(appended.html).not.toContain("Dismiss");
 			}
 		}
 		await res?.commit();
@@ -712,7 +711,8 @@ test("downloadMatchedUrl auto-injects developer notice on first daily post and s
 		expect(
 			await downloadMatchedUrl(groupCtx, url, { type: "twitter", match: /x\.com/ }),
 		).toEqual(true);
-		expect(sentGroupHtml[0]).toContain("<cite>Developer Notice <tg-button");
+		expect(sentGroupHtml[0]).toContain("<cite>Developer Notice</cite>");
+		expect(sentGroupHtml[0]).not.toContain("Dismiss");
 
 		expect(
 			await downloadMatchedUrl(groupCtx, url, { type: "twitter", match: /x\.com/ }),
@@ -738,7 +738,8 @@ test("downloadMatchedUrl auto-injects developer notice on first daily post and s
 			{ type: "twitter", match: /x\.com/ },
 		);
 		expect(guestSent).toEqual(true);
-		expect(sentGuestHtml[0]).toContain("<cite>Developer Notice <tg-button");
+		expect(sentGuestHtml[0]).toContain("<cite>Developer Notice</cite>");
+		expect(sentGuestHtml[0]).not.toContain("Dismiss");
 		expect(notices.size).toEqual(1);
 		expect(counters.get(-100777)).toEqual({
 			chatId: -100777,
@@ -803,7 +804,8 @@ test("link a flag forces developer notice immediately without incrementing regul
 			messageWithFlag,
 		);
 		expect(groupSent).toEqual(true);
-		expect(sentGroupHtml[0]).toContain("<cite>Developer Notice <tg-button");
+		expect(sentGroupHtml[0]).toContain("<cite>Developer Notice</cite>");
+		expect(sentGroupHtml[0]).not.toContain("Dismiss");
 		expect(counters.size).toEqual(0);
 
 		const guestSent = await downloadMatchedUrl(
@@ -827,7 +829,8 @@ test("link a flag forces developer notice immediately without incrementing regul
 			messageWithFlag,
 		);
 		expect(guestSent).toEqual(true);
-		expect(sentGuestHtml[0]).toContain("<cite>Developer Notice <tg-button");
+		expect(sentGuestHtml[0]).toContain("<cite>Developer Notice</cite>");
+		expect(sentGuestHtml[0]).not.toContain("Dismiss");
 		expect(notices.size).toEqual(1);
 		expect(counters.size).toEqual(0);
 		expect(noticeEvents.map((e) => `${e.mode}:${e.action}`)).toEqual([
