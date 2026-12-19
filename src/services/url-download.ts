@@ -172,7 +172,7 @@ function buildDownloadFailureText(
 	}
 
 	return ctx.i18n.t("error.downloadFailed", {
-		code: getFailureCode(result.error),
+		code: result.errorCode ?? getFailureCode(result.error),
 	});
 }
 

@@ -1,7 +1,7 @@
 import { InputFile } from "grammy";
 
 import type { PostCaptionMeta } from "./caption.ts";
-import { isYoutubeBotCheck } from "./failure.ts";
+import { getFailureCode, isYoutubeBotCheck } from "./failure.ts";
 import type { DownloadMediaFile, DownloadMediaResult } from "./media.ts";
 import type { MediaCacheScope } from "./media-file-cache.ts";
 import {
@@ -53,6 +53,7 @@ export async function downloadMediaForUrl(
 ): Promise<{
 	media: DownloadedMedia | null;
 	error?: string;
+	errorCode?: string;
 	reason?: string;
 	metadata?: PostCaptionMeta;
 }> {
@@ -60,9 +61,11 @@ export async function downloadMediaForUrl(
 	try {
 		result = await downloadWithPostfetch(url, options);
 	} catch (caught) {
+		const errorCode = getFailureCode(caught);
 		return {
 			media: null,
 			error: caught instanceof Error ? caught.message : String(caught),
+			...(errorCode !== "unknown" && { errorCode }),
 			reason: postfetchReason(caught),
 		};
 	}

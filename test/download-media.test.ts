@@ -54,7 +54,21 @@ test("Postfetch failures are returned without invoking an external downloader", 
 		);
 		expect(result.media).toEqual(null);
 		expect(result.error ?? "").toContain("download failed: 403");
+		expect(result.errorCode).toEqual("502");
 	});
+});
+
+test("Postfetch errors retain their numeric status code even when absent from the message", async () => {
+	const originalFetch = globalThis.fetch;
+	globalThis.fetch = ((_input: string | URL | Request) =>
+		Promise.resolve(new Response("ok", { status: 200 }))) as typeof fetch;
+	try {
+		const result = await downloadMediaForUrl("https://open.spotify.com/album/123");
+		expect(result.media).toEqual(null);
+		expect(result.errorCode).toEqual("400");
+	} finally {
+		globalThis.fetch = originalFetch;
+	}
 });
 
 test("Postfetch images retain their bytes and metadata", async () => {

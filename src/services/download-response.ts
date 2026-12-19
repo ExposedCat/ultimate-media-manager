@@ -22,6 +22,7 @@ export type DownloadResponse = {
 	sourceType: SourceType;
 	text: string;
 	error?: string;
+	errorCode?: string;
 	reason?: string;
 	metadata?: PostCaptionMeta;
 };
@@ -174,7 +175,7 @@ export async function buildDownloadResponse(
 		userId: data.userId,
 	});
 
-	const { media, error, reason, metadata } = await downloadMediaForUrl(
+	const { media, error, errorCode, reason, metadata } = await downloadMediaForUrl(
 		data.url,
 		{
 			slideshowDelay: responseSlideshowDelay(ctx),
@@ -207,6 +208,7 @@ export async function buildDownloadResponse(
 			sourceType: data.sourceType,
 			text: buildDownloadResponseText(ctx, data, null, undefined, metadata),
 			error,
+			errorCode,
 			reason,
 			metadata,
 		};
