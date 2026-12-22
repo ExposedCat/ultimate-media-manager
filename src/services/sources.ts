@@ -30,7 +30,6 @@ const COMMENT_SOURCES = new Set<SourceType>([
 	"youtube",
 	"youtubeVideo",
 	"soundcloud",
-	"instagram",
 	"tiktok",
 	"linkedin",
 ]);

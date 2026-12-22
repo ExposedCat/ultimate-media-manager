@@ -64,12 +64,10 @@ test("cleanup preserves other text, links, invalid counts and unsupported counts
 		)).toEqual(false);
 	const instagram = "https://www.instagram.com/p/abc/";
 	expect(isStandaloneUrlMessage({ text: instagram }, instagram)).toEqual(true);
-	expect(isStandaloneUrlMessage({ text: `${instagram} 5` }, instagram)).toEqual(true);
+	expect(isStandaloneUrlMessage({ text: `${instagram} 5` }, instagram)).toEqual(false);
 	expect(isStandaloneUrlMessage({ text: `${instagram} a` }, instagram)).toEqual(true);
-	const pinterest = "https://www.pinterest.com/pin/123456/";
-	expect(isStandaloneUrlMessage({ text: pinterest }, pinterest)).toEqual(true);
-	expect(isStandaloneUrlMessage({ text: `${pinterest} 5` }, pinterest)).toEqual(false);
-	expect(isStandaloneUrlMessage({ text: `${pinterest} a` }, pinterest)).toEqual(true);
+	const bluesky = "https://bsky.app/profile/bsky.app/post/3k2abc";
+	expect(isStandaloneUrlMessage({ text: `${bluesky} 5` }, bluesky)).toEqual(true);
 	expect(isStandaloneUrlMessage({ text: `${url} a` }, url)).toEqual(true);
 	expect(isStandaloneUrlMessage({ text: `${url} 5 a` }, url)).toEqual(true);
 	expect(isStandaloneUrlMessage({ text: `${url} a 5` }, url)).toEqual(true);

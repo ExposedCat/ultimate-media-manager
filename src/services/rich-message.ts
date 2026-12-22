@@ -43,24 +43,27 @@ const MAX_TITLE_LENGTH = 256;
 const REDDIT_EMOJI = '<tg-emoji emoji-id="5343641195484560502">👽</tg-emoji>';
 const UPVOTE_EMOJI = '<tg-emoji emoji-id="5875078273775439450">🔼</tg-emoji>';
 const COMMENT_EMOJI = '<tg-emoji emoji-id="5994297722574737553">💬</tg-emoji>';
+const POLL_EMOJI = '<tg-emoji emoji-id="5931472654660800739">📊</tg-emoji>';
+const NOTE_EMOJI = '<tg-emoji emoji-id="5879785854284599288">ℹ️</tg-emoji>';
+const LIKE_EMOJI = '<tg-emoji emoji-id="5992199545151295755">👍</tg-emoji>';
 export const PLATFORM_EMOJI: Record<SourceType, string> = {
-	bluesky: "🦋",
-	coub: "🔁",
+	bluesky: '<tg-emoji emoji-id="5343738467903881821">🦋</tg-emoji>',
+	coub: '<tg-emoji emoji-id="5283210395744515642">🔁</tg-emoji>',
 	facebook: '<tg-emoji emoji-id="5454340696183943190">📘</tg-emoji>',
-	imgur: "🖼",
+	imgur: '<tg-emoji emoji-id="5283155884019595183">🖼</tg-emoji>',
 	instagram: '<tg-emoji emoji-id="5454400924510334242">📸</tg-emoji>',
 	linkedin: '<tg-emoji emoji-id="5454158271743012602">💼</tg-emoji>',
 	pinterest: '<tg-emoji emoji-id="5467420297529401124">📌</tg-emoji>',
 	reddit: REDDIT_EMOJI,
-	redgifs: "🎞",
+	redgifs: '<tg-emoji emoji-id="5282892731373369005">🎞</tg-emoji>',
 	soundcloud: '<tg-emoji emoji-id="5454046508104035795">☁️</tg-emoji>',
 	spotify: '<tg-emoji emoji-id="5431766850587347346">🎵</tg-emoji>',
-	streamable: "📹",
+	streamable: '<tg-emoji emoji-id="5285390405179845317">📹</tg-emoji>',
 	threads: '<tg-emoji emoji-id="5273863760929372027">🧵</tg-emoji>',
 	tiktok: '<tg-emoji emoji-id="5454351124364542651">🎵</tg-emoji>',
-	twitch: "🎮",
+	twitch: '<tg-emoji emoji-id="5188263611021145152">🎮</tg-emoji>',
 	twitter: '<tg-emoji emoji-id="5334651953488080684">🐦</tg-emoji>',
-	vimeo: "🎬",
+	vimeo: '<tg-emoji emoji-id="5283102050899505984">🎬</tg-emoji>',
 	youtube: '<tg-emoji emoji-id="5454010052421626926">▶️</tg-emoji>',
 	youtubeVideo: '<tg-emoji emoji-id="5454010052421626926">▶️</tg-emoji>',
 	youtubeMusic: '<tg-emoji emoji-id="5404657863123550178">🎵</tg-emoji>',
@@ -381,11 +384,11 @@ function buildTwitterPost(
 	const heading = [header, textHtml].filter(Boolean).join("<br>");
 	const pollHtml =
 		captionEnabled && meta.poll?.choices?.length
-			? buildPollHtml(meta.poll, quoted)
+			? buildPollHtml(meta.poll, quoted, customEmoji)
 			: "";
 	const communityNoteHtml =
 		captionEnabled && meta.communityNote
-			? buildCommunityNoteHtml(meta.communityNote, quoted)
+			? buildCommunityNoteHtml(meta.communityNote, quoted, customEmoji)
 			: "";
 	const bodyBlocks = [
 		parentHtml,
@@ -420,7 +423,11 @@ function buildTwitterPost(
 	};
 }
 
-function buildPollHtml(poll: PostPollMeta, inline: boolean): string {
+function buildPollHtml(
+	poll: PostPollMeta,
+	inline: boolean,
+	customEmoji = true,
+): string {
 	const maxPct = Math.max(...poll.choices.map((c) => c.percentage));
 	const lines = poll.choices.map((choice) => {
 		const label = escapeHtml(choice.label);
@@ -429,8 +436,9 @@ function buildPollHtml(poll: PostPollMeta, inline: boolean): string {
 		return winner ? `<b>• ${label} — ${pct}</b>` : `• ${label} — ${pct}`;
 	});
 	const title = poll.ended ? "Final results" : "Poll";
+	const icon = customEmoji ? POLL_EMOJI : "📊";
 	const meta = [
-		`📊 <b>${title}</b>`,
+		`${icon} <b>${title}</b>`,
 		poll.totalVotes > 0 ? `${formatCount(poll.totalVotes)} votes` : "",
 	]
 		.filter(Boolean)
@@ -439,10 +447,15 @@ function buildPollHtml(poll: PostPollMeta, inline: boolean): string {
 	return inline ? paragraph(body) : `<blockquote>${body}</blockquote>`;
 }
 
-function buildCommunityNoteHtml(note: string, inline: boolean): string {
+function buildCommunityNoteHtml(
+	note: string,
+	inline: boolean,
+	customEmoji = true,
+): string {
 	const trimmed = note.trim();
 	if (!trimmed) return "";
-	const body = `<b>📝 Readers added context</b><br>${renderPostText(trimmed)}`;
+	const icon = customEmoji ? NOTE_EMOJI : "ℹ️";
+	const body = `${icon} <b>Readers added context</b><br>${renderPostText(trimmed)}`;
 	return inline ? paragraph(body) : `<blockquote>${body}</blockquote>`;
 }
 
@@ -818,7 +831,7 @@ function buildPlatformComment(
 	const author = [avatar, linkedAuthor].filter(Boolean).join(" ");
 	const likes =
 		meta.likeCount !== undefined && meta.likeCount > 0
-			? `👍 ${formatCount(meta.likeCount)}`
+			? `${customEmoji ? LIKE_EMOJI : "👍"} ${formatCount(meta.likeCount)}`
 			: "";
 	const date = meta.createdAt ? new Date(meta.createdAt) : null;
 	const dateLabel =
