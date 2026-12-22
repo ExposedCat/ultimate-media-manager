@@ -108,6 +108,7 @@ button {
 	border-radius: 8px;
 	font: 500 13px / 1 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
 		sans-serif;
+	font-variant-numeric: tabular-nums;
 	cursor: pointer;
 	transition: background-color 0.12s ease, opacity 0.12s ease;
 }

@@ -101,9 +101,14 @@ export default defineBackground(() => {
 	async function handle(
 		request: ExtensionRequest,
 		storeId: string | undefined,
+		tabId: number | undefined,
 	): Promise<ExtensionResponse<unknown>> {
 		if (request.type === "account") {
 			await openAccount(storeId);
+			return { ok: true, data: null };
+		}
+		if (request.type === "tab:close") {
+			if (tabId !== undefined) await browser.tabs.remove(tabId);
 			return { ok: true, data: null };
 		}
 		if (request.type === "screentime:get") {
@@ -282,7 +287,9 @@ export default defineBackground(() => {
 				(!isPopup && !isAllowedPage)
 			)
 				return false;
-			void handle(request, tabCookieStore(sender.tab)).then(respond, () => {
+			void handle(request, tabCookieStore(sender.tab), sender.tab?.id).then(
+				respond,
+				() => {
 				respond({
 					ok: false,
 					status: 0,

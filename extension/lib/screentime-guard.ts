@@ -12,6 +12,7 @@ import {
 	SCREENTIME_SETTINGS_KEY,
 	SCREENTIME_USAGE_KEY,
 	SITE_LABELS,
+	SNOOZE_COOLDOWN_MS,
 	SNOOZE_MINUTES,
 	type ScreenTimeSite,
 	type ScreenTimeState,
@@ -59,6 +60,8 @@ export function mountScreenTimeGuard(
 	let activeSince: number | null = null;
 	let locked = false;
 	let snoozing = false;
+	let snoozeCooldownMs = 0;
+	let cooldownTickAt: number | null = null;
 
 	const host = document.createElement("ummr-screentime");
 	const shadow = host.attachShadow({ mode: "closed" });
@@ -97,30 +100,32 @@ export function mountScreenTimeGuard(
 	const leaveButton = document.createElement("button");
 	leaveButton.type = "button";
 	leaveButton.className = "primary";
-	leaveButton.textContent = "Back to YouTube";
-	leaveButton.hidden = site !== "shorts";
+	leaveButton.textContent = site === "shorts" ? "Back to YouTube" : "Close tab";
 	leaveButton.addEventListener("click", (event) => {
 		if (!event.isTrusted) return;
-		location.assign("https://www.youtube.com/");
+		if (site === "shorts") {
+			location.assign("https://www.youtube.com/");
+		} else {
+			void send("tab:close", undefined);
+		}
 	});
 
 	const snoozeButton = document.createElement("button");
 	snoozeButton.type = "button";
-	snoozeButton.className = site === "shorts" ? "secondary" : "primary";
+	snoozeButton.className = "secondary";
 	snoozeButton.textContent = `+${SNOOZE_MINUTES} min`;
 	snoozeButton.addEventListener("click", (event) => {
-		if (!event.isTrusted || snoozing) return;
+		if (!event.isTrusted || snoozing || snoozeCooldownMs > 0) return;
 		snoozing = true;
 		snoozeButton.disabled = true;
 		void send("screentime:snooze", { site, minutes: SNOOZE_MINUTES }).then(
 			(response) => {
 				snoozing = false;
-				snoozeButton.disabled = false;
 				if (response.ok) {
 					state = response.data;
 					activeSince = shouldCount() ? Date.now() : null;
-					render();
 				}
+				render();
 			},
 		);
 	});
@@ -199,22 +204,55 @@ export function mountScreenTimeGuard(
 		);
 	}
 
+	function updateSnoozeCooldown() {
+		if (!locked) {
+			snoozeCooldownMs = 0;
+			cooldownTickAt = null;
+			return;
+		}
+		if (document.visibilityState === "visible") {
+			const now = Date.now();
+			if (cooldownTickAt !== null && snoozeCooldownMs > 0) {
+				snoozeCooldownMs = Math.max(0, snoozeCooldownMs - (now - cooldownTickAt));
+			}
+			cooldownTickAt = now;
+		} else {
+			cooldownTickAt = null;
+		}
+	}
+
 	function render() {
 		const activePage = isActivePage();
 		if (!activePage) {
 			locked = false;
+			snoozeCooldownMs = 0;
+			cooldownTickAt = null;
 			chip.hidden = true;
 			overlay.hidden = true;
 			return;
 		}
 		const live = currentStateWithPending();
 		const summary = siteSummary(live, site);
+		const wasLocked = locked;
 		locked = summary.blocked;
+		if (locked && !wasLocked) {
+			snoozeCooldownMs = SNOOZE_COOLDOWN_MS;
+			cooldownTickAt =
+				document.visibilityState === "visible" ? Date.now() : null;
+		} else {
+			updateSnoozeCooldown();
+		}
 		overlay.hidden = !locked;
 		if (locked) {
 			chip.hidden = true;
 			activeSince = null;
 			metric.textContent = `${formatDuration(summary.usedMs)} / ${formatDuration(summary.effectiveLimitMs)}`;
+			const waitSec = Math.ceil(snoozeCooldownMs / 1000);
+			snoozeButton.disabled = snoozing || waitSec > 0;
+			snoozeButton.textContent =
+				waitSec > 0
+					? `+${SNOOZE_MINUTES} min (${waitSec}s)`
+					: `+${SNOOZE_MINUTES} min`;
 			pauseVideos();
 		} else if (summary.enabled) {
 			chip.hidden = false;

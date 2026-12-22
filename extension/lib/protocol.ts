@@ -32,6 +32,7 @@ export type RequestPayloads = {
 	"screentime:tick": { site: ScreenTimeSite; deltaMs: number };
 	"screentime:set": ScreenTimeSettings;
 	"screentime:snooze": { site: ScreenTimeSite; minutes?: number };
+	"tab:close": undefined;
 };
 
 export type ResponsePayloads = {
@@ -44,6 +45,7 @@ export type ResponsePayloads = {
 	"screentime:tick": ScreenTimeState;
 	"screentime:set": ScreenTimeState;
 	"screentime:snooze": ScreenTimeState;
+	"tab:close": null;
 };
 
 export type ExtensionRequest<

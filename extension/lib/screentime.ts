@@ -39,6 +39,7 @@ export const SCREENTIME_USAGE_KEY = "screenTimeUsage";
 export const MIN_LIMIT_MINUTES = 1;
 export const MAX_LIMIT_MINUTES = 720;
 export const SNOOZE_MINUTES = 5;
+export const SNOOZE_COOLDOWN_MS = 30_000;
 export const MAX_TICK_DELTA_MS = 10_000;
 
 export const SITE_LABELS: Record<ScreenTimeSite, string> = {
