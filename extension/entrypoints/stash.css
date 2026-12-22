@@ -71,10 +71,11 @@
 	background: var(--yt-spec-button-chip-background-hover, rgba(255, 255, 255, 0.22));
 }
 .ummr-stash-button[data-yt-short][aria-pressed="true"] {
-	color: #3ea6ff;
+	color: var(--yt-spec-text-primary, #f1f1f1);
 }
 .ummr-stash-button[data-yt-short][aria-pressed="true"] .ummr-yt-circle {
-	background: rgba(62, 166, 255, 0.22);
+	background: var(--yt-spec-text-primary, #f1f1f1);
+	color: #0f0f0f;
 }
 .ummr-stash-button[data-yt-short] svg {
 	width: 22px;

@@ -9,24 +9,21 @@
 <body>
 	<header class="top">
 		<div class="brand">
-			<span class="logo" aria-hidden="true">
-				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-					<path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/>
-				</svg>
-			</span>
+			<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+				<path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/>
+			</svg>
 			<span class="title">Stash</span>
 		</div>
 		<button type="button" id="account-btn" class="account-btn">
 			Account
-			<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+			<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
 				<path d="M6 3h7v7M13 3 6.5 9.5"/>
 			</svg>
 		</button>
 	</header>
 
-	<main id="cards" class="cards" aria-label="Screen time limits"></main>
+	<main id="cards" class="rows" aria-label="Screen time limits"></main>
 
-	<footer class="foot">Daily limits reset at midnight local time.</footer>
 	<script type="module" src="./main.ts"></script>
 </body>
 </html>

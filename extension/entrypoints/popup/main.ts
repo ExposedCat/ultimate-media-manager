@@ -78,11 +78,11 @@ async function saveSettings(next: ScreenTimeSettings) {
 }
 
 for (const site of SITES) {
-	const card = document.createElement("section");
-	card.className = "card";
+	const row = document.createElement("section");
+	row.className = "row";
 
 	const head = document.createElement("div");
-	head.className = "card-head";
+	head.className = "row-head";
 
 	const meta = document.createElement("div");
 	meta.className = "site-meta";
@@ -167,8 +167,8 @@ for (const site of SITES) {
 	});
 
 	controls.append(presetsWrap, custom);
-	card.append(head, bar, controls);
-	cardsRoot.append(card);
+	row.append(head, bar, controls);
+	cardsRoot.append(row);
 	cards.set(site, {
 		usage,
 		toggle,
@@ -193,17 +193,17 @@ function render() {
 			const extraNote =
 				summary.extraMs > 0 ? ` (+${Math.round(summary.extraMs / 60_000)}m)` : "";
 			refs.usage.textContent = summary.blocked
-				? `${formatDuration(summary.usedMs)} / ${formatDuration(summary.effectiveLimitMs)} · Limit reached`
-				: `${formatDuration(summary.usedMs)} / ${formatDuration(summary.effectiveLimitMs)}${extraNote} today`;
+				? `${formatDuration(summary.usedMs)} / ${formatDuration(summary.effectiveLimitMs)} · limit reached`
+				: `${formatDuration(summary.usedMs)} / ${formatDuration(summary.effectiveLimitMs)}${extraNote}`;
 			refs.usage.toggleAttribute("data-blocked", summary.blocked);
 			refs.barFill.style.width = `${Math.round(summary.progress * 100)}%`;
 			refs.barFill.dataset.level = summary.blocked
 				? "blocked"
-				: summary.progress >= 0.8
+				: summary.progress >= 0.85
 					? "warn"
 					: "ok";
 		} else {
-			refs.usage.textContent = `${formatDuration(summary.usedMs)} today · No limit`;
+			refs.usage.textContent = `${formatDuration(summary.usedMs)} today`;
 			refs.usage.removeAttribute("data-blocked");
 		}
 		if (document.activeElement !== refs.input) {

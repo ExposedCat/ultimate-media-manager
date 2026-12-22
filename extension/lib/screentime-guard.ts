@@ -81,18 +81,16 @@ export function mountScreenTimeGuard(
 	overlay.setAttribute("aria-modal", "true");
 	overlay.setAttribute("aria-label", `${SITE_LABELS[site]} screen time limit`);
 
-	const card = document.createElement("div");
-	card.className = "card";
-	const icon = document.createElement("div");
-	icon.className = "icon";
-	icon.innerHTML = CLOCK_ICON;
-	const title = document.createElement("h1");
-	title.textContent = "Daily limit reached";
-	const summaryText = document.createElement("p");
-	summaryText.className = "summary";
-	const resetNote = document.createElement("p");
-	resetNote.className = "reset";
-	resetNote.textContent = "Resets at midnight";
+	const panel = document.createElement("div");
+	panel.className = "panel";
+	const siteLabel = document.createElement("p");
+	siteLabel.className = "site";
+	siteLabel.textContent = SITE_LABELS[site];
+	const metric = document.createElement("h1");
+	metric.className = "metric";
+	const note = document.createElement("p");
+	note.className = "note";
+	note.textContent = "Daily limit reached · resets at midnight";
 
 	const actions = document.createElement("div");
 	actions.className = "actions";
@@ -128,8 +126,8 @@ export function mountScreenTimeGuard(
 	});
 
 	actions.append(leaveButton, snoozeButton);
-	card.append(icon, title, summaryText, resetNote, actions);
-	overlay.append(card);
+	panel.append(siteLabel, metric, note, actions);
+	overlay.append(panel);
 	shadow.append(chip, overlay);
 	document.body.append(host);
 
@@ -216,7 +214,7 @@ export function mountScreenTimeGuard(
 		if (locked) {
 			chip.hidden = true;
 			activeSince = null;
-			summaryText.textContent = `You’ve spent ${formatDuration(summary.usedMs)} on ${SITE_LABELS[site]} today (limit ${formatDuration(summary.effectiveLimitMs)}).`;
+			metric.textContent = `${formatDuration(summary.usedMs)} / ${formatDuration(summary.effectiveLimitMs)}`;
 			pauseVideos();
 		} else if (summary.enabled) {
 			chip.hidden = false;

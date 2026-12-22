@@ -4,7 +4,7 @@
 	inset: 0;
 	z-index: 2147483646;
 	pointer-events: none;
-	font: 500 13px / 1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+	font: 500 13px / 1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
 		sans-serif;
 	color-scheme: dark;
 }
@@ -17,30 +17,29 @@
 	bottom: max(12px, env(safe-area-inset-bottom));
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
-	padding: 5px 10px;
+	gap: 5px;
+	padding: 5px 9px;
 	border-radius: 999px;
-	border: 1px solid rgba(255, 255, 255, 0.16);
-	background: rgba(10, 10, 18, 0.78);
-	color: #f3f4f8;
-	backdrop-filter: blur(10px);
-	-webkit-backdrop-filter: blur(10px);
-	font-size: 12px;
-	font-weight: 600;
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	background: rgba(15, 15, 17, 0.82);
+	color: #e4e4e7;
+	backdrop-filter: blur(8px);
+	-webkit-backdrop-filter: blur(8px);
+	font-size: 11.5px;
+	font-weight: 500;
 	font-variant-numeric: tabular-nums;
-	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
 	pointer-events: auto;
 	user-select: none;
-	transition: opacity 0.18s ease, border-color 0.18s ease, color 0.18s ease;
-	opacity: 0.76;
+	transition: opacity 0.14s ease;
+	opacity: 0.68;
 }
 .chip:hover {
 	opacity: 1;
 }
 .chip[data-warn] {
-	border-color: rgba(251, 191, 36, 0.55);
-	color: #fde68a;
-	opacity: 0.96;
+	border-color: rgba(245, 158, 11, 0.45);
+	color: #fbbf24;
+	opacity: 0.94;
 }
 .chip[hidden],
 .overlay[hidden],
@@ -48,9 +47,10 @@ button[hidden] {
 	display: none;
 }
 .chip svg {
-	width: 14px;
-	height: 14px;
+	width: 13px;
+	height: 13px;
 	flex: none;
+	opacity: 0.78;
 }
 .overlay {
 	position: fixed;
@@ -59,101 +59,79 @@ button[hidden] {
 	place-items: center;
 	padding: 24px;
 	pointer-events: auto;
-	background:
-		radial-gradient(ellipse at 63% 10%, rgba(84, 40, 139, 0.65), transparent 53%),
-		radial-gradient(ellipse at 98% 75%, rgba(164, 50, 110, 0.45), transparent 58%),
-		radial-gradient(ellipse at 12% 39%, rgba(21, 86, 131, 0.6), transparent 49%),
-		radial-gradient(ellipse at 37% 105%, rgba(57, 35, 113, 0.5), transparent 57%),
-		rgba(7, 7, 14, 0.94);
-	backdrop-filter: blur(18px);
-	-webkit-backdrop-filter: blur(18px);
-	color: #f9f8ff;
+	background: rgba(10, 10, 12, 0.93);
+	backdrop-filter: blur(20px);
+	-webkit-backdrop-filter: blur(20px);
+	color: #f4f4f5;
 }
-.card {
-	width: min(100%, 380px);
+.panel {
+	width: min(100%, 340px);
 	display: grid;
 	justify-items: center;
-	gap: 12px;
-	padding: 28px 24px;
-	border-radius: 24px;
-	border: 1px solid rgba(228, 215, 255, 0.18);
-	background: rgba(15, 15, 26, 0.78);
-	box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
+	gap: 8px;
 	text-align: center;
 }
-.icon {
-	width: 52px;
-	height: 52px;
-	border-radius: 50%;
-	display: grid;
-	place-items: center;
-	background: linear-gradient(140deg, #667bd2, #7548ac 58%, #b34e7d);
-	color: #fff;
-	box-shadow: 0 10px 30px rgba(127, 99, 206, 0.45);
-}
-.icon svg {
-	width: 24px;
-	height: 24px;
-}
-h1 {
-	margin: 4px 0 0;
-	font-size: 20px;
-	font-weight: 700;
-	letter-spacing: -0.01em;
-}
-.summary {
+.site {
 	margin: 0;
-	color: #d2c8e3;
-	font-size: 14px;
-	font-variant-numeric: tabular-nums;
-}
-.reset {
-	margin: 0;
-	color: #9e93b3;
 	font-size: 12px;
+	font-weight: 500;
+	color: #8e8e93;
+}
+.metric {
+	margin: 0;
+	font-size: 28px;
+	font-weight: 600;
+	line-height: 1.15;
+	letter-spacing: -0.025em;
+	font-variant-numeric: tabular-nums;
+	color: #f4f4f5;
+}
+.note {
+	margin: 2px 0 0;
+	color: #8e8e93;
+	font-size: 13px;
+	font-weight: 400;
 }
 .actions {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: center;
-	gap: 10px;
-	margin-top: 8px;
+	gap: 8px;
+	margin-top: 14px;
 }
 button {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	min-height: 40px;
-	padding: 0 18px;
-	border-radius: 999px;
-	font: 600 13px / 1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+	height: 36px;
+	padding: 0 16px;
+	border-radius: 8px;
+	font: 500 13px / 1 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
 		sans-serif;
 	cursor: pointer;
-	transition: background-color 0.16s ease, box-shadow 0.16s ease,
-		opacity 0.16s ease;
+	transition: background-color 0.12s ease, opacity 0.12s ease;
 }
 button:focus-visible {
-	outline: 2px solid #fff;
-	outline-offset: 3px;
+	outline: 2px solid #f4f4f5;
+	outline-offset: 2px;
 }
 button:disabled {
-	opacity: 0.6;
+	opacity: 0.5;
 	cursor: default;
 }
 .primary {
-	color: #071024;
-	background: #d7edff;
-	border: 1px solid #eef7ff;
-	box-shadow: 0 8px 30px rgba(78, 112, 206, 0.35);
+	color: #09090b;
+	background: #f4f4f5;
+	border: 1px solid transparent;
 }
 .primary:hover:not(:disabled) {
-	background: #fff;
+	background: #ffffff;
 }
 .secondary {
-	color: #f9f8ff;
-	background: rgba(228, 215, 255, 0.1);
-	border: 1px solid rgba(228, 215, 255, 0.28);
+	color: #e4e4e7;
+	background: rgba(255, 255, 255, 0.06);
+	border: 1px solid rgba(255, 255, 255, 0.12);
 }
 .secondary:hover:not(:disabled) {
-	background: rgba(228, 215, 255, 0.2);
+	background: rgba(255, 255, 255, 0.12);
 }
