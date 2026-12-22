@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Api, Context } from "grammy";
 import type { InputRichMessage } from "grammy/types";
+import { openDatabase } from "../src/config/database.ts";
 import { APP_ENV } from "../src/config/env.ts";
 import { settingsController } from "../src/controllers/settings.ts";
 import {
@@ -21,18 +22,44 @@ function settingsContext(
 	failWrite = false,
 ) {
 	const extras: unknown[] = [];
-	const writes: { collection: string; filter: unknown; update: unknown }[] = [];
+	const writes: { collection: string; id: number; settings: Settings }[] = [];
 	const replies: { key: string; options: string }[] = [];
-	const updateOne =
-		(collection: string) => (filter: unknown, update: unknown) => {
-			if (failWrite) throw new Error("database unavailable");
-			writes.push({ collection, filter, update });
-			return Promise.resolve({ acknowledged: true, matchedCount: 1 });
-		};
-	const db = {
-		chat: { updateOne: updateOne("chat") },
-		userSettings: { updateOne: updateOne("user") },
-	} as unknown as Database;
+	const db = openDatabase(":memory:");
+	const initialSettings = { ...DEFAULT_SETTINGS, slideshowDelay: 5 };
+	db.sqlite
+		.query("INSERT INTO chats (chat_id, title, settings) VALUES (?, ?, ?)")
+		.run(-42, "Group", JSON.stringify(initialSettings));
+	db.sqlite
+		.query("INSERT INTO user_settings (user_id, settings) VALUES (?, ?)")
+		.run(42, JSON.stringify(initialSettings));
+	const originalPrepare = db.sqlite.prepare.bind(db.sqlite);
+	db.sqlite.prepare = ((sql: string) => {
+		const stmt = originalPrepare(sql);
+		if (sql.startsWith("UPDATE chats SET settings")) {
+			const originalRun = stmt.run.bind(stmt);
+			stmt.run = ((settingsJson: string, chatId: number) => {
+				if (failWrite) throw new Error("database unavailable");
+				writes.push({
+					collection: "chat",
+					id: chatId,
+					settings: JSON.parse(settingsJson) as Settings,
+				});
+				return originalRun(settingsJson, chatId);
+			}) as typeof stmt.run;
+		} else if (sql.startsWith("UPDATE user_settings SET settings")) {
+			const originalRun = stmt.run.bind(stmt);
+			stmt.run = ((settingsJson: string, userId: number) => {
+				if (failWrite) throw new Error("database unavailable");
+				writes.push({
+					collection: "user",
+					id: userId,
+					settings: JSON.parse(settingsJson) as Settings,
+				});
+				return originalRun(settingsJson, userId);
+			}) as typeof stmt.run;
+		}
+		return stmt;
+	}) as typeof db.sqlite.prepare;
 	const ctx = new Context(
 		{
 			update_id: 1,
@@ -204,11 +231,11 @@ test("status clicks persist each boolean setting and update the original message
 			);
 			for (const enabled of [false, true]) {
 				await settingsController.middleware()(ctx, () => Promise.resolve());
-				expect(writes.at(-1)).toEqual({
-					collection: scope === "private" ? "user" : "chat",
-					filter: scope === "private" ? { userId: 42 } : { chatId: -42 },
-					update: { $set: { [`settings.${key}`]: enabled } },
-				});
+				expect(writes.at(-1)?.collection).toEqual(
+					scope === "private" ? "user" : "chat",
+				);
+				expect(writes.at(-1)?.id).toEqual(scope === "private" ? 42 : -42);
+				expect(writes.at(-1)?.settings[key as keyof Settings]).toEqual(enabled);
 				expect(edits.at(-1)?.html ?? "").toContain(`style="${enabled ? "success" : "danger"}" data="settings:toggle:${id}">${enabled ? "Enabled" : "Disabled"}`);
 			}
 			expect(answers.length).toEqual(2);
@@ -223,9 +250,7 @@ test("slideshow clicks toggle off/default on and select any valid delay", async 
 		await settingsController.middleware()(toggle.ctx, () => Promise.resolve());
 		expect(responseSlideshowDelay(toggle.ctx)).toEqual(expected);
 		expect((toggle.edits.at(-1)?.html ?? "").includes("settings:delay:")).toEqual(expected > 0);
-		expect(toggle.writes.at(-1)?.update).toEqual({
-			$set: { "settings.slideshowDelay": expected },
-		});
+		expect(toggle.writes.at(-1)?.settings.slideshowDelay).toEqual(expected);
 	}
 	for (let seconds = 0; seconds <= 10; seconds++) {
 		const { ctx, edits, answers } = callbackContext(
@@ -273,9 +298,7 @@ test("admin-only settings check the clicking user", async () => {
 		APP_ENV.ADMIN_ID = "42";
 		const allowed = callbackContext("settings:toggle:err", "group");
 		await settingsController.middleware()(allowed.ctx, () => Promise.resolve());
-		expect(allowed.writes[0].update).toEqual({
-			$set: { "settings.errors": true },
-		});
+		expect(allowed.writes[0].settings.errors).toEqual(true);
 	} finally {
 		APP_ENV.ADMIN_ID = originalAdmin;
 	}
@@ -355,13 +378,12 @@ test("slideshow commands persist on/off and every allowed delay in groups and pr
 			await settingsController.middleware()(ctx, () => {
 				throw new Error("command not handled");
 			});
-			expect(writes).toEqual([
-				{
-					collection: scope === "private" ? "user" : "chat",
-					filter: scope === "private" ? { userId: 42 } : { chatId: -42 },
-					update: { $set: { "settings.slideshowDelay": expected } },
-				},
-			]);
+			expect(writes.length).toEqual(1);
+			expect(writes[0].collection).toEqual(
+				scope === "private" ? "user" : "chat",
+			);
+			expect(writes[0].id).toEqual(scope === "private" ? 42 : -42);
+			expect(writes[0].settings.slideshowDelay).toEqual(expected);
 			expect(responseSlideshowDelay(ctx)).toEqual(expected);
 			expect(replies[0].options).toContain(`style="${expected ? "success" : "danger"}" data="settings:toggle:sld">${expected ? "Enabled" : "Disabled"}`);
 			if (expected) {
@@ -399,62 +421,59 @@ test("failed setting writes do not change the active setting or report success",
 test("existing boolean settings still work", async () => {
 	const { ctx, writes } = settingsContext("/set_clp_off");
 	await settingsController.middleware()(ctx, () => Promise.resolve());
-	expect(writes[0].update).toEqual({ $set: { "settings.cleanup": false } });
+	expect(writes[0].settings.cleanup).toEqual(false);
 	expect(ctx.objects.user?.settings.cleanup).toEqual(false);
 });
 
 test("old stored settings inherit the slideshow default without losing preferences", async () => {
 	const oldSettings = { cleanup: false, errors: true };
-	const db = {
-		chat: {
-			findOneAndUpdate: () =>
-				Promise.resolve({
-					ok: 1,
-					value: { chatId: -42, title: "Old", settings: oldSettings },
-				}),
-		},
-		userSettings: {
-			findOne: () => Promise.resolve({ userId: 42, settings: oldSettings }),
-		},
-	} as unknown as Database;
-	const chat = await getOrCreateChat({ db, chatId: -42, title: "Old" });
-	const user = await getUserSettings({ db, userId: 42 });
-	expect(chat.settings).toEqual({ ...DEFAULT_SETTINGS, ...oldSettings });
-	expect(user?.settings).toEqual({ ...DEFAULT_SETTINGS, ...oldSettings });
-	expect(slideshowDelay({})).toEqual(1);
-	for (const value of [-1, 11, 1.5, Number.NaN])
-		expect(slideshowDelay({ slideshowDelay: value })).toEqual(1);
+	const db = openDatabase(":memory:");
+	try {
+		db.sqlite
+			.query("INSERT INTO chats (chat_id, title, settings) VALUES (?, ?, ?)")
+			.run(-42, "Old", JSON.stringify(oldSettings));
+		db.sqlite
+			.query("INSERT INTO user_settings (user_id, settings) VALUES (?, ?)")
+			.run(42, JSON.stringify(oldSettings));
+		const chat = await getOrCreateChat({ db, chatId: -42, title: "Old" });
+		const user = await getUserSettings({ db, userId: 42 });
+		expect(chat.settings).toEqual({ ...DEFAULT_SETTINGS, ...oldSettings });
+		expect(user?.settings).toEqual({ ...DEFAULT_SETTINGS, ...oldSettings });
+		expect(slideshowDelay({})).toEqual(1);
+		for (const value of [-1, 11, 1.5, Number.NaN])
+			expect(slideshowDelay({ slideshowDelay: value })).toEqual(1);
+	} finally {
+		db.close();
+	}
 });
 
 test("legacy object youtubeClip settings normalize to their enabled boolean", async () => {
-	const db = {
-		chat: {
-			findOneAndUpdate: () =>
-				Promise.resolve({
-					ok: 1,
-					value: {
-						chatId: -42,
-						title: "Legacy",
-						settings: {
-							youtubeClip: { enabled: false, unit: "m", before: 1, after: 1 },
-						},
-					},
+	const db = openDatabase(":memory:");
+	try {
+		db.sqlite
+			.query("INSERT INTO chats (chat_id, title, settings) VALUES (?, ?, ?)")
+			.run(
+				-42,
+				"Legacy",
+				JSON.stringify({
+					youtubeClip: { enabled: false, unit: "m", before: 1, after: 1 },
 				}),
-		},
-		userSettings: {
-			findOne: () =>
-				Promise.resolve({
-					userId: 42,
-					settings: {
-						youtubeClip: { enabled: true, unit: "s", after: 30 },
-					},
+			);
+		db.sqlite
+			.query("INSERT INTO user_settings (user_id, settings) VALUES (?, ?)")
+			.run(
+				42,
+				JSON.stringify({
+					youtubeClip: { enabled: true, unit: "s", after: 30 },
 				}),
-		},
-	} as unknown as Database;
-	const chat = await getOrCreateChat({ db, chatId: -42, title: "Legacy" });
-	const user = await getUserSettings({ db, userId: 42 });
-	expect(chat.settings.youtubeClip).toEqual(false);
-	expect(user?.settings.youtubeClip).toEqual(true);
+			);
+		const chat = await getOrCreateChat({ db, chatId: -42, title: "Legacy" });
+		const user = await getUserSettings({ db, userId: 42 });
+		expect(chat.settings.youtubeClip).toEqual(false);
+		expect(user?.settings.youtubeClip).toEqual(true);
+	} finally {
+		db.close();
+	}
 });
 
 test("guest slideshow settings prefer the receiver, then the sender, then the default", () => {
@@ -514,9 +533,7 @@ test("language commands replace the entire list, normalize and deduplicate in bo
 			scope,
 		);
 		await settingsController.middleware()(ctx, () => Promise.resolve());
-		expect(writes[0].update).toEqual({
-			$set: { "settings.languages": ["ru", "en"] },
-		});
+		expect(writes[0].settings.languages).toEqual(["ru", "en"]);
 		expect((ctx.objects.chat ?? ctx.objects.user)?.settings.languages).toEqual([
 			"ru",
 			"en",
@@ -528,9 +545,7 @@ test("language commands replace the entire list, normalize and deduplicate in bo
 		);
 		next.objects = ctx.objects;
 		await settingsController.middleware()(next, () => Promise.resolve());
-		expect(nextWrites[0].update).toEqual({
-			$set: { "settings.languages": ["de"] },
-		});
+		expect(nextWrites[0].settings.languages).toEqual(["de"]);
 	}
 });
 

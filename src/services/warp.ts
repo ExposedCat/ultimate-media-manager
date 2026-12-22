@@ -3,7 +3,8 @@ import { APP_ENV } from "../config/env.ts";
 const proxy = APP_ENV.WARP_PROXY;
 
 const PROXY_RETRY_ATTEMPTS = 10;
-const PROXY_RETRY_DELAY_MS = 1000;
+const INITIAL_RETRY_DELAY_MS = 150;
+const MAX_RETRY_DELAY_MS = 1_000;
 
 export const warpFetch: typeof fetch | undefined = proxy
 	? warpClientFetch(proxy)
@@ -12,11 +13,16 @@ export const warpFetch: typeof fetch | undefined = proxy
 function warpClientFetch(proxyUrl: string): typeof fetch {
 	return (async (input: string | URL | Request, init?: RequestInit) => {
 		const requestInit = { ...init, proxy: proxyUrl } as RequestInit;
+		let delay = INITIAL_RETRY_DELAY_MS;
 		for (let attempt = 1; attempt < PROXY_RETRY_ATTEMPTS; attempt++) {
 			try {
 				return await fetch(input, requestInit);
-			} catch {
-				await Bun.sleep(PROXY_RETRY_DELAY_MS);
+			} catch (error) {
+				if (init?.signal?.aborted) {
+					throw error;
+				}
+				await Bun.sleep(delay);
+				delay = Math.min(delay * 2, MAX_RETRY_DELAY_MS);
 			}
 		}
 		return await fetch(input, requestInit);

@@ -7,6 +7,7 @@ type PolyfillAbortSignal = {
 		listener: () => void,
 		options?: { once?: boolean },
 	): void;
+	removeEventListener?(type: "abort", listener: () => void): void;
 };
 
 type GrammyFetchInit = Omit<RequestInit, "body" | "signal"> & {
@@ -27,16 +28,21 @@ export function createTelegramFetch(options?: {
 		input: string | URL | Request,
 		init?: GrammyFetchInit,
 	): Promise<Response> => {
-		const controller = new AbortController();
-		const signal = init?.signal;
-		if (signal) {
-			if (signal.aborted) {
+		const rawSignal = init?.signal;
+		let signal: AbortSignal | undefined;
+		let cleanup: (() => void) | undefined;
+		if (rawSignal instanceof AbortSignal) {
+			signal = rawSignal;
+		} else if (rawSignal) {
+			const controller = new AbortController();
+			if (rawSignal.aborted) {
 				controller.abort();
 			} else {
-				signal.addEventListener("abort", () => controller.abort(), {
-					once: true,
-				});
+				const onAbort = () => controller.abort();
+				rawSignal.addEventListener("abort", onAbort, { once: true });
+				cleanup = () => rawSignal.removeEventListener?.("abort", onAbort);
 			}
+			signal = controller.signal;
 		}
 		const headers = new Headers(init?.headers);
 		headers.delete("connection");
@@ -44,12 +50,13 @@ export function createTelegramFetch(options?: {
 			init?.body instanceof Readable
 				? (Readable.toWeb(init.body) as unknown as RequestInit["body"])
 				: init?.body;
-		return baseFetch(input, {
+		const promise = baseFetch(input, {
 			method: init?.method,
 			headers,
 			body,
-			signal: controller.signal,
+			...(signal && { signal }),
 		});
+		return cleanup ? promise.finally(cleanup) : promise;
 	};
 
 	return {

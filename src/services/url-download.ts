@@ -267,9 +267,13 @@ async function replyWithRichFallback(
 	data: RichMessageData,
 	replyExtra: ReturnType<typeof buildReplyExtra>,
 	forceAd = false,
+	preHydrated?: Promise<RichMessageData[]>,
+	preReserved?: Promise<Awaited<ReturnType<typeof reserveDeveloperNotice>>>,
 ) {
-	const [hydrated] = await hydrateAuthorAvatars(ctx, [data]);
-	const notice = await reserveDeveloperNotice(ctx, { force: forceAd });
+	const [[hydrated], notice] = await Promise.all([
+		preHydrated ?? hydrateAuthorAvatars(ctx, [data]),
+		preReserved ?? reserveDeveloperNotice(ctx, { force: forceAd }),
+	]);
 	try {
 		const sent = await sendLinkPosts([hydrated], (message) =>
 			ctx.replyWithRichMessage(
@@ -321,8 +325,10 @@ async function answerGuestRichMessageWithFallback(
 	text: string,
 	forceAd = false,
 ) {
-	const [hydrated] = await hydrateAuthorAvatars(ctx, [data]);
-	const notice = await reserveDeveloperNotice(ctx, { force: forceAd });
+	const [[hydrated], notice] = await Promise.all([
+		hydrateAuthorAvatars(ctx, [data]),
+		reserveDeveloperNotice(ctx, { force: forceAd }),
+	]);
 	try {
 		const sent = await sendRichMessageWithFallback(hydrated, async (next) => {
 			const cleanMessage = buildRichMessage(next);
@@ -584,8 +590,8 @@ export async function downloadMatchedUrl(
 	};
 	const replyExtra = buildReplyExtra(ctx);
 
+	const eyesReaction = reactWithEyes(ctx);
 	try {
-		await reactWithEyes(ctx);
 		console.info("[Download] Building response", {
 			userId: ctx.from.id,
 			sourceType: type,
@@ -627,21 +633,24 @@ export async function downloadMatchedUrl(
 				cachedMedia.metadata,
 			);
 			const cachedCaptionEnabled = responseCaptionEnabled(ctx, type);
-			const cachedBaseTextWithoutComments = buildDownloadResponseBaseText(
-				ctx,
-				responseData,
-				attributionKind,
-				undefined,
-				{ ...cachedMedia.metadata, comments: [] },
-			);
-			const cachedText = buildDownloadResponseText(
-				ctx,
-				responseData,
-				attributionKind,
-				undefined,
-				cachedMedia.metadata,
-			);
+			const cachedBaseTextWithoutComments = cachedMedia.metadata?.comments
+				?.length
+				? buildDownloadResponseBaseText(
+						ctx,
+						responseData,
+						attributionKind,
+						undefined,
+						{ ...cachedMedia.metadata, comments: [] },
+					)
+				: cachedBaseText;
 			if (ctx.guestMessage) {
+				const cachedText = buildDownloadResponseText(
+					ctx,
+					responseData,
+					attributionKind,
+					undefined,
+					cachedMedia.metadata,
+				);
 				const sent = await answerGuestQueryWithCachedMedia(
 					ctx,
 					cachedMedia,
@@ -730,12 +739,32 @@ export async function downloadMatchedUrl(
 				}
 			} else {
 				const media = result.media;
-				const mediaItems = await prepareDownloadedRichMedia(media);
+				const baseRichData: RichMessageData = buildResultRichData(result, []);
+				const noticePromise = reserveDeveloperNotice(ctx, { force: forceAd });
+				let mediaItems: RichMediaItem[];
+				let hydratedMeta: RichMessageData;
+				try {
+					const [prepared, [hydrated]] = await Promise.all([
+						prepareDownloadedRichMedia(media),
+						hydrateAuthorAvatars(ctx, [baseRichData]),
+					]);
+					mediaItems = prepared;
+					hydratedMeta = hydrated;
+				} catch (error) {
+					await (await noticePromise)?.rollback();
+					throw error;
+				}
+				const richData: RichMessageData = {
+					...hydratedMeta,
+					media: mediaItems,
+				};
 				const sentMessage = await replyWithRichFallback(
 					ctx,
-					buildResultRichData(result, mediaItems),
+					richData,
 					replyExtra,
 					forceAd,
+					Promise.resolve([richData]),
+					noticePromise,
 				);
 				const cachedMedia = getCachedMediaFromRichMessage(sentMessage);
 				if (cachedMedia && cacheable) {
@@ -828,5 +857,7 @@ export async function downloadMatchedUrl(
 			}
 		}
 		return finish(false);
+	} finally {
+		await eyesReaction;
 	}
 }

@@ -33,10 +33,9 @@ export async function prepareDownloadedRichMedia(
 	const compressVideo = options.compressVideo ?? compressVideoToFit;
 
 	if (media.kind === "images") {
-		const items: RichMediaItem[] = [];
-		for (const item of media.files) {
-			items.push(
-				await prepareSizedItem(
+		return await Promise.all(
+			media.files.map((item) =>
+				prepareSizedItem(
 					item.kind,
 					item.file,
 					item.media.data,
@@ -45,9 +44,8 @@ export async function prepareDownloadedRichMedia(
 					maxBytes,
 					compressVideo,
 				),
-			);
-		}
-		return items;
+			),
+		);
 	}
 
 	return [

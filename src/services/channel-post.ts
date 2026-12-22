@@ -226,6 +226,8 @@ function emitTelemetry(
 	}
 }
 
+const CHANNEL_RESOLVE_CONCURRENCY = 4;
+
 /**
  * Replace `{link}` marks in a text channel post with a link immediately, then
  * with the downloaded content one by one. `{link:caption}` also quotes the
@@ -264,12 +266,46 @@ export async function processChannelPost(
 		return;
 	}
 
-	for (const [index, mark] of marks.entries()) {
-		emitTelemetry(
-			ctx,
-			mark,
-			await injectMark(ctx, mark, index, contents, edit),
-		);
+	type PrefetchResult =
+		| { ok: true; value: Awaited<ReturnType<typeof resolveMarkData>> }
+		| { ok: false; error: unknown };
+	const prefetched = marks.map(() => Promise.withResolvers<PrefetchResult>());
+	let nextIndex = 0;
+	const prefetchWorker = async () => {
+		while (nextIndex < marks.length) {
+			const index = nextIndex++;
+			try {
+				const value = await resolveMarkData(ctx, marks[index], true);
+				prefetched[index].resolve({ ok: true, value });
+			} catch (error) {
+				prefetched[index].resolve({ ok: false, error });
+			}
+		}
+	};
+	const prefetching = Promise.all(
+		Array.from(
+			{ length: Math.min(CHANNEL_RESOLVE_CONCURRENCY, marks.length) },
+			prefetchWorker,
+		),
+	);
+
+	try {
+		for (const [index, mark] of marks.entries()) {
+			emitTelemetry(
+				ctx,
+				mark,
+				await injectMark(
+					ctx,
+					mark,
+					index,
+					contents,
+					edit,
+					prefetched[index].promise,
+				),
+			);
+		}
+	} finally {
+		await prefetching;
 	}
 }
 
@@ -279,12 +315,24 @@ async function injectMark(
 	index: number,
 	contents: Array<ChannelPostContent | null>,
 	edit: () => Promise<unknown>,
+	initial?: Promise<
+		| { ok: true; value: Awaited<ReturnType<typeof resolveMarkData>> }
+		| { ok: false; error: unknown }
+	>,
 ): Promise<boolean> {
 	let useCache = true;
+	let pendingInitial = initial;
 	for (;;) {
 		let resolved: Awaited<ReturnType<typeof resolveMarkData>>;
 		try {
-			resolved = await resolveMarkData(ctx, mark, useCache);
+			if (pendingInitial) {
+				const prefetched = await pendingInitial;
+				pendingInitial = undefined;
+				if (!prefetched.ok) throw prefetched.error;
+				resolved = prefetched.value;
+			} else {
+				resolved = await resolveMarkData(ctx, mark, useCache);
+			}
 		} catch (error) {
 			console.error("[ChannelPost] Failed to download content", {
 				url: mark.url,

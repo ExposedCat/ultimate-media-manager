@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from "bun:test";
 import type { InputSticker, Sticker } from "grammy/types";
 
+import { openDatabase } from "../src/config/database.ts";
 import {
 	type AvatarHydrateContext,
 	avatarCacheKey,
@@ -15,76 +16,36 @@ import type { AvatarEmojiRecord } from "../src/types/database.ts";
 
 const TINY_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-function createFakeAvatarDb(initial: AvatarEmojiRecord[] = []) {
-	const store = new Map<string, AvatarEmojiRecord>(
-		initial.map((record) => [record._id, { ...record }]),
+function createAvatarTestDb(initial: AvatarEmojiRecord[] = []) {
+	const db = openDatabase(":memory:");
+	const insert = db.sqlite.prepare(
+		`INSERT INTO avatar_emojis (id, custom_emoji_id, sticker_file_id, pack_name, last_used_at)
+		 VALUES (?, ?, ?, ?, ?)`,
 	);
+	for (const record of initial) {
+		insert.run(
+			record._id,
+			record.customEmojiId,
+			record.stickerFileId,
+			record.packName,
+			record.lastUsedAt.getTime(),
+		);
+	}
 	return {
-		store,
-		collection: {
-			find(filter: { _id: { $in: string[] } }) {
-				const matches = filter._id.$in
-					.map((id) => store.get(id))
-					.filter((item): item is AvatarEmojiRecord => item !== undefined);
-				return {
-					toArray: async () => matches,
-				};
-			},
-			async findOne(
-				filter: { _id?: string; packName?: { $in: string[] } },
-				options?: { sort?: { lastUsedAt: 1 | -1 } },
-			) {
-				if (filter._id !== undefined) {
-					return store.get(filter._id) ?? null;
-				}
-				const candidates = [...store.values()].filter((item) =>
-					filter.packName ? filter.packName.$in.includes(item.packName) : true,
-				);
-				if (options?.sort?.lastUsedAt === 1) {
-					candidates.sort(
-						(a, b) => a.lastUsedAt.getTime() - b.lastUsedAt.getTime(),
-					);
-				}
-				return candidates[0] ?? null;
-			},
-			async countDocuments(filter: { packName?: string }) {
-				let count = 0;
-				for (const item of store.values()) {
-					if (!filter.packName || item.packName === filter.packName) count++;
-				}
-				return count;
-			},
-			async replaceOne(
-				filter: { _id: string },
-				doc: AvatarEmojiRecord,
-			) {
-				store.set(filter._id, { ...doc });
-				return { acknowledged: true };
-			},
-			async deleteOne(filter: { _id: string }) {
-				store.delete(filter._id);
-				return { acknowledged: true };
-			},
-			async deleteMany(filter: { stickerFileId: string }) {
-				for (const [key, item] of store.entries()) {
-					if (item.stickerFileId === filter.stickerFileId) {
-						store.delete(key);
-					}
-				}
-				return { acknowledged: true };
-			},
-			async updateMany(
-				filter: { _id: { $in: string[] } },
-				update: { $set: { lastUsedAt: Date } },
-			) {
-				for (const id of filter._id.$in) {
-					const existing = store.get(id);
-					if (existing) {
-						existing.lastUsedAt = update.$set.lastUsedAt;
-					}
-				}
-				return { acknowledged: true };
-			},
+		db,
+		has(id: string) {
+			return Boolean(
+				db.sqlite
+					.query<{ id: string }, [string]>(
+						"SELECT id FROM avatar_emojis WHERE id = ?",
+					)
+					.get(id),
+			);
+		},
+		setLastUsedAt(id: string, date: Date) {
+			db.sqlite
+				.query("UPDATE avatar_emojis SET last_used_at = ? WHERE id = ?")
+				.run(date.getTime(), id);
 		},
 	};
 }
@@ -300,7 +261,7 @@ test("renderCircularAvatarPng produces a 100x100 RGBA PNG with circular alpha ma
 });
 
 test("hydrateAuthorAvatars creates pack, caches in memory and DB, and deduplicates authors", async () => {
-	const db = createFakeAvatarDb();
+	const testDb = createAvatarTestDb();
 	const tg = createFakeTelegramStickerApi();
 	let fetchCount = 0;
 	const fetcher = (async () => {
@@ -310,11 +271,7 @@ test("hydrateAuthorAvatars creates pack, caches in memory and DB, and deduplicat
 
 	const ctx: AvatarHydrateContext = {
 		api: tg.api,
-		db: {
-			avatarEmoji: db.collection as unknown as NonNullable<
-				AvatarHydrateContext["db"]
-			>["avatarEmoji"],
-		},
+		db: testDb.db,
 		me: {
 			username: "MediaViewApp",
 			active_usernames: ["MediaViewApp", "UMMRobot"],
@@ -389,18 +346,14 @@ test("hydrateAuthorAvatars creates pack, caches in memory and DB, and deduplicat
 });
 
 test("hydrateAuthorAvatars rolls across packs and evicts LRU stickers when full", async () => {
-	const db = createFakeAvatarDb();
+	const testDb = createAvatarTestDb();
 	const tg = createFakeTelegramStickerApi();
 	const fetcher = (async () =>
 		new Response(TINY_PNG, { status: 200 })) as unknown as typeof fetch;
 
 	const ctx: AvatarHydrateContext = {
 		api: tg.api,
-		db: {
-			avatarEmoji: db.collection as unknown as NonNullable<
-				AvatarHydrateContext["db"]
-			>["avatarEmoji"],
-		},
+		db: testDb.db,
 		me: { username: "TestBot" },
 	};
 
@@ -429,11 +382,8 @@ test("hydrateAuthorAvatars rolls across packs and evicts LRU stickers when full"
 	expect(tg.packs.get(avatarPackName(1, "TestBot"))?.length).toEqual(2);
 	expect(tg.packs.get(avatarPackName(2, "TestBot"))?.length).toEqual(2);
 
-	const rec2 = db.store.get("pbs.twimg.com/profile_images/2/a.jpg");
-	expect(rec2).toBeDefined();
-	if (rec2) {
-		rec2.lastUsedAt = new Date(1_000);
-	}
+	expect(testDb.has("pbs.twimg.com/profile_images/2/a.jpg")).toEqual(true);
+	testDb.setLastUsedAt("pbs.twimg.com/profile_images/2/a.jpg", new Date(1_000));
 
 	const fifth = await hydrateAuthorAvatars(
 		ctx,
@@ -448,8 +398,8 @@ test("hydrateAuthorAvatars rolls across packs and evicts LRU stickers when full"
 	);
 
 	expect(fifth[0]?.metadata?.authorAvatarEmojiId).toEqual("emoji_5");
-	expect(db.store.has("pbs.twimg.com/profile_images/2/a.jpg")).toEqual(false);
-	expect(db.store.has("pbs.twimg.com/profile_images/5/a.jpg")).toEqual(true);
+	expect(testDb.has("pbs.twimg.com/profile_images/2/a.jpg")).toEqual(false);
+	expect(testDb.has("pbs.twimg.com/profile_images/5/a.jpg")).toEqual(true);
 	expect(tg.calls.at(-1)).toEqual({
 		method: "replaceStickerInSet",
 		packName: avatarPackName(1, "TestBot"),
@@ -458,7 +408,7 @@ test("hydrateAuthorAvatars rolls across packs and evicts LRU stickers when full"
 });
 
 test("hydrateAuthorAvatars skips channels and non-Twitter/Threads posts and tolerates failures", async () => {
-	const db = createFakeAvatarDb();
+	const testDb = createAvatarTestDb();
 	const tg = createFakeTelegramStickerApi();
 	let fetchCount = 0;
 	const fetcher = (async () => {
@@ -468,11 +418,7 @@ test("hydrateAuthorAvatars skips channels and non-Twitter/Threads posts and tole
 
 	const ctx: AvatarHydrateContext = {
 		api: tg.api,
-		db: {
-			avatarEmoji: db.collection as unknown as NonNullable<
-				AvatarHydrateContext["db"]
-			>["avatarEmoji"],
-		},
+		db: testDb.db,
 		me: { username: "TestBot" },
 	};
 

@@ -1,5 +1,5 @@
+import type { Database as SqliteDatabase } from "bun:sqlite";
 import type { InputRichMessageWithoutUpload } from "grammy/types";
-import type { Collection } from "mongodb";
 
 export type Settings = {
 	/** Allowed original X text languages, ordered by translation preference. */
@@ -54,9 +54,7 @@ export type AvatarEmojiRecord = {
 };
 
 export type Database = {
-	chat: Collection<Chat>;
-	userSettings: Collection<UserSettings>;
-	developerNoticeCounter: Collection<DeveloperNoticeCounter>;
-	developerNotice: Collection<DeveloperNoticeRecord>;
-	avatarEmoji: Collection<AvatarEmojiRecord>;
+	sqlite: SqliteDatabase;
+	cleanupExpired(nowMs?: number): void;
+	close(): void;
 };

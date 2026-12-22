@@ -4,6 +4,8 @@ import {
 	DEVELOPER_NOTICE_CALLBACK_PATTERN,
 	DEVELOPER_NOTICE_ID,
 	emitDeveloperNoticeTelemetry,
+	getDeveloperNoticeRecord,
+	markDeveloperNoticeDismissed,
 	parseDeveloperNoticeCallback,
 	stripCustomEmojiFromRichMessage,
 	stripDeveloperNoticeBlocks,
@@ -90,7 +92,7 @@ developerNoticeController.callbackQuery(
 
 		let record;
 		try {
-			record = await ctx.db.developerNotice.findOne({ _id: parsed.noticeId });
+			record = getDeveloperNoticeRecord(ctx.db, parsed.noticeId);
 		} catch (error) {
 			console.warn("[DeveloperNotice] Failed to load guest notice", {
 				noticeId: parsed.noticeId,
@@ -128,11 +130,11 @@ developerNoticeController.callbackQuery(
 		const now = new Date();
 		let newlyDismissed = false;
 		try {
-			const updated = await ctx.db.developerNotice.findOneAndUpdate(
-				{ _id: parsed.noticeId, dismissedAt: { $exists: false } },
-				{ $set: { dismissedAt: now } },
+			newlyDismissed = markDeveloperNoticeDismissed(
+				ctx.db,
+				parsed.noticeId,
+				now,
 			);
-			newlyDismissed = Boolean(updated.value);
 		} catch (error) {
 			console.warn("[DeveloperNotice] Failed to mark guest notice dismissed", {
 				noticeId: parsed.noticeId,

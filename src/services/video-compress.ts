@@ -1,5 +1,5 @@
 import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { APP_ENV } from "../config/env.ts";
@@ -8,6 +8,10 @@ export const TARGET_SIZE_RATIO = 0.96;
 const MUX_OVERHEAD_FACTOR = 0.975;
 export const MIN_VIDEO_BITRATE_BPS = 80_000;
 const MAX_CONCURRENT_COMPRESSIONS = 2;
+const FFMPEG_THREADS = Math.max(
+	1,
+	Math.floor(availableParallelism() / MAX_CONCURRENT_COMPRESSIONS),
+);
 const FFMPEG_PASS_TIMEOUT_MS = 180_000;
 const NULL_SINK = process.platform === "win32" ? "NUL" : "/dev/null";
 
@@ -274,10 +278,13 @@ async function runFfmpeg(
 	}
 }
 
-function buildVideoFilter(plan: CompressionPlan): string | null {
+function buildVideoFilter(
+	plan: CompressionPlan,
+	scaleFlags: "lanczos" | "fast_bilinear",
+): string | null {
 	const filters: string[] = [];
 	if (plan.scaled) {
-		filters.push(`scale=${plan.width}:${plan.height}:flags=lanczos`);
+		filters.push(`scale=${plan.width}:${plan.height}:flags=${scaleFlags}`);
 	}
 	if (plan.fpsCap !== undefined) {
 		filters.push(`fps=${plan.fpsCap}`);
@@ -285,16 +292,14 @@ function buildVideoFilter(plan: CompressionPlan): string | null {
 	return filters.length > 0 ? filters.join(",") : null;
 }
 
-async function encodeTwoPass(
-	ffmpegPath: string,
-	inputPath: string,
-	outputPath: string,
-	passlogPath: string,
+function buildCommonVideoArgs(
 	plan: CompressionPlan,
-	timeoutMs: number,
-): Promise<Uint8Array | null> {
-	const videoFilter = buildVideoFilter(plan);
-	const commonVideoArgs = [
+	scaleFlags: "lanczos" | "fast_bilinear",
+): string[] {
+	const videoFilter = buildVideoFilter(plan, scaleFlags);
+	return [
+		"-threads",
+		String(FFMPEG_THREADS),
 		"-map",
 		"0:v:0",
 		...(videoFilter ? ["-vf", videoFilter] : []),
@@ -317,7 +322,15 @@ async function encodeTwoPass(
 		"-bufsize",
 		String(plan.bufsize),
 	];
+}
 
+async function runPass1(
+	ffmpegPath: string,
+	inputPath: string,
+	passlogPath: string,
+	plan: CompressionPlan,
+	timeoutMs: number,
+): Promise<boolean> {
 	const pass1 = await runFfmpeg(
 		ffmpegPath,
 		[
@@ -327,7 +340,7 @@ async function encodeTwoPass(
 			"error",
 			"-i",
 			inputPath,
-			...commonVideoArgs,
+			...buildCommonVideoArgs(plan, "fast_bilinear"),
 			"-pass",
 			"1",
 			"-passlogfile",
@@ -341,10 +354,17 @@ async function encodeTwoPass(
 		],
 		timeoutMs,
 	);
-	if (pass1.exitCode !== 0) {
-		return null;
-	}
+	return pass1.exitCode === 0;
+}
 
+async function runPass2(
+	ffmpegPath: string,
+	inputPath: string,
+	outputPath: string,
+	passlogPath: string,
+	plan: CompressionPlan,
+	timeoutMs: number,
+): Promise<Uint8Array | null> {
 	const audioArgs = !plan.hasAudio
 		? ["-an"]
 		: plan.audioCopy
@@ -369,7 +389,7 @@ async function encodeTwoPass(
 			"error",
 			"-i",
 			inputPath,
-			...commonVideoArgs,
+			...buildCommonVideoArgs(plan, "lanczos"),
 			"-pass",
 			"2",
 			"-passlogfile",
@@ -433,7 +453,12 @@ export async function compressVideoToFit(
 				return null;
 			}
 
-			let output = await encodeTwoPass(
+			if (
+				!(await runPass1(ffmpegPath, inputPath, passlogPath, plan, timeoutMs))
+			) {
+				return null;
+			}
+			let output = await runPass2(
 				ffmpegPath,
 				inputPath,
 				outputPath,
@@ -459,11 +484,11 @@ export async function compressVideoToFit(
 					maxrate: Math.floor(tighterBitrate * 1.5),
 					bufsize: Math.floor(tighterBitrate * 2),
 				};
-				output = await encodeTwoPass(
+				output = await runPass2(
 					ffmpegPath,
 					inputPath,
 					outputPath,
-					join(workDir, "passlog-retry"),
+					passlogPath,
 					plan,
 					timeoutMs,
 				);

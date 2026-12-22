@@ -1,6 +1,5 @@
 import type { I18n } from "@grammyjs/i18n";
 import { logs } from "@opentelemetry/api-logs";
-import { type Collection, type Db, ObjectId } from "mongodb";
 import { DEFAULT_SETTINGS } from "../services/chat.ts";
 import type { Database } from "../types/database.ts";
 import type { Bot } from "../types/telegram.ts";
@@ -10,7 +9,7 @@ import { type ShareRequest, shareId } from "./selection.ts";
 import { UnconfirmedDelivery, sendSelection } from "./send.ts";
 
 const MAX_ACTIVE_SHARES = 5;
-const retention = () => new Date(Date.now() + 24 * 60 * 60_000);
+const retentionMs = () => Date.now() + 24 * 60 * 60_000;
 
 type PostState = "queued" | "sending" | "sent" | "failed" | "unknown";
 type Post = { url: string; state: PostState };
@@ -18,95 +17,97 @@ type Share = {
 	_id: string;
 	chatId: number;
 	posts: Post[];
-	expiresAt?: Date;
 	account?: StashAccount;
 	request?: ShareRequest;
-	order?: ObjectId;
-	state?: PostState;
-	dismissed?: boolean;
-	credited?: boolean;
+	state: PostState;
 };
-type Receipt = { _id: string; accountId: number; chatId: number };
+
+type ShareRow = {
+	id: string;
+	chat_id: number;
+	account: string | null;
+	request: string | null;
+	posts: string;
+	state: PostState;
+};
 
 export class StashShares {
-	private readonly shares: Collection<Share>;
-	private readonly receipts: Collection<Receipt>;
 	private readonly active = new Set<number>();
 	private pumping = false;
 	private wakeRequested = false;
+	private lastSortOrder = 0;
 
 	constructor(
-		db: Db,
+		private readonly db: Database,
 		private readonly chats: StashChats,
 		private readonly bot: Bot,
 		private readonly i18n: I18n,
-		private readonly database?: Database,
-	) {
-		this.shares = db.collection("stashShares");
-		this.receipts = db.collection("stashShareReceipts");
+	) {}
+
+	private nextSortOrder(): number {
+		const now = Date.now() * 1000;
+		this.lastSortOrder = Math.max(now, this.lastSortOrder + 1);
+		return this.lastSortOrder;
 	}
 
 	async init() {
-		await this.shares.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
-		await this.shares.createIndex({ state: 1, order: 1 });
-		await this.shares.createIndex({ "account.id": 1, state: 1, order: 1 });
-		await this.receipts.createIndex({ accountId: 1, chatId: 1 });
+		const maxRow = this.db.sqlite
+			.query<{ max_order: number | null }, []>(
+				"SELECT MAX(sort_order) AS max_order FROM stash_shares",
+			)
+			.get();
+		this.lastSortOrder = maxRow?.max_order ?? 0;
+
 		// A send interrupted after handoff to Telegram is unsafe to replay.
-		for await (const job of this.shares.find(
-			{ state: "sending" },
-			{ projection: { _id: 1 } },
-		)) {
-			const receipt = await this.receipts.findOne(
-				{ _id: job._id },
-				{ projection: { _id: 1 } },
-			);
-			await this.finish(job._id, receipt ? "sent" : "unknown");
+		const interrupted = this.db.sqlite
+			.query<{ id: string }, []>(
+				"SELECT id FROM stash_shares WHERE state = 'sending'",
+			)
+			.all();
+		for (const job of interrupted) {
+			const receipt = this.db.sqlite
+				.query<{ id: string }, [string]>(
+					"SELECT id FROM stash_share_receipts WHERE id = ?",
+				)
+				.get(job.id);
+			this.finish(job.id, receipt ? "sent" : "unknown");
 		}
-		// Previous releases persisted only the URLs and status, without a replayable request.
-		for (const [from, to] of [
-			["sending", "unknown"],
-			["queued", "failed"],
-		] as const) {
-			await this.shares.updateMany(
-				{ state: { $exists: false }, "posts.state": from },
-				{ $set: { "posts.$[post].state": to } },
-				{ arrayFilters: [{ "post.state": from }] },
-			);
-		}
-		// Import surviving legacy sends and repair a crash between completion and recording usage.
-		for await (const share of this.shares.find(
-			{ "posts.state": "sent", credited: { $ne: true } },
-			{ projection: { _id: 1, chatId: 1 } },
-		)) {
-			await this.recordUsage(share);
-			await this.shares.updateOne(
-				{ _id: share._id },
-				{ $set: { credited: true } },
-			);
+
+		// Repair a crash between completion and recording usage.
+		const uncredited = this.db.sqlite
+			.query<{ id: string; chat_id: number }, []>(
+				"SELECT id, chat_id FROM stash_shares WHERE state = 'sent' AND credited = 0",
+			)
+			.all();
+		for (const share of uncredited) {
+			this.recordUsage({ _id: share.id, chatId: share.chat_id });
+			this.db.sqlite
+				.query("UPDATE stash_shares SET credited = 1 WHERE id = ?")
+				.run(share.id);
 		}
 		this.wake();
 	}
 
-	private async recordUsage(share: Pick<Share, "_id" | "chatId">) {
+	private recordUsage(share: Pick<Share, "_id" | "chatId">) {
 		const accountId = Number(share._id.split(":", 1)[0]);
-		await this.receipts.updateOne(
-			{ _id: share._id },
-			{ $setOnInsert: { accountId, chatId: share.chatId } },
-			{ upsert: true },
-		);
+		this.db.sqlite
+			.query(
+				"INSERT OR IGNORE INTO stash_share_receipts (id, account_id, chat_id) VALUES (?, ?, ?)",
+			)
+			.run(share._id, accountId, share.chatId);
 	}
 
 	async rankedChats(account: StashAccount, refresh: boolean) {
-		const [chats, counts] = await Promise.all([
-			this.chats.list(account, refresh),
-			this.receipts
-				.aggregate<{ _id: number; count: number }>([
-					{ $match: { accountId: account.id } },
-					{ $group: { _id: "$chatId", count: { $sum: 1 } } },
-				])
-				.toArray(),
-		]);
-		const usage = new Map(counts.map(({ _id, count }) => [_id, count]));
+		const counts = this.db.sqlite
+			.query<{ chat_id: number; count: number }, [number]>(
+				`SELECT chat_id, COUNT(*) AS count
+				 FROM stash_share_receipts
+				 WHERE account_id = ?
+				 GROUP BY chat_id`,
+			)
+			.all(account.id);
+		const chats = await this.chats.list(account, refresh);
+		const usage = new Map(counts.map(({ chat_id, count }) => [chat_id, count]));
 		return [...chats].sort(
 			(a, b) =>
 				(usage.get(b.id) ?? 0) - (usage.get(a.id) ?? 0) ||
@@ -117,69 +118,93 @@ export class StashShares {
 
 	async get(account: StashAccount, id: string) {
 		if (!shareId.test(id)) return null;
-		return await this.shares.findOne(
-			{ _id: `${account.id}:${id}` },
-			{ projection: { posts: 1 } },
-		);
+		const row = this.db.sqlite
+			.query<{ posts: string }, [string]>(
+				"SELECT posts FROM stash_shares WHERE id = ?",
+			)
+			.get(`${account.id}:${id}`);
+		return row ? { posts: JSON.parse(row.posts) as Post[] } : null;
 	}
 
 	async queue(account: StashAccount) {
-		const owner = { "account.id": account.id };
-		const [active, issue, latest] = await Promise.all([
-			this.shares.countDocuments({
-				...owner,
-				state: { $in: ["queued", "sending"] },
-			}),
-			this.shares.findOne(
-				{
-					...owner,
-					state: { $in: ["failed", "unknown"] },
-					dismissed: { $ne: true },
-				},
-				{ sort: { order: 1 }, projection: { request: 1, state: 1 } },
-			),
-			this.shares.findOne(
-				{ ...owner, state: "sent" },
-				{ sort: { order: -1 }, projection: { _id: 1 } },
-			),
-		]);
+		const activeRow = this.db.sqlite
+			.query<{ count: number }, [number]>(
+				`SELECT COUNT(*) AS count
+				 FROM stash_shares
+				 WHERE account_id = ? AND state IN ('queued', 'sending')`,
+			)
+			.get(account.id);
+		const issueRow = this.db.sqlite
+			.query<{ request: string | null; state: PostState }, [number]>(
+				`SELECT request, state
+				 FROM stash_shares
+				 WHERE account_id = ? AND state IN ('failed', 'unknown') AND dismissed = 0
+				 ORDER BY sort_order ASC
+				 LIMIT 1`,
+			)
+			.get(account.id);
+		const latestRow = this.db.sqlite
+			.query<{ id: string }, [number]>(
+				`SELECT id
+				 FROM stash_shares
+				 WHERE account_id = ? AND state = 'sent'
+				 ORDER BY sort_order DESC
+				 LIMIT 1`,
+			)
+			.get(account.id);
 		return {
-			active,
-			lastSent: latest?._id ?? null,
-			issue: issue?.request
-				? { input: issue.request, state: issue.state }
+			active: activeRow?.count ?? 0,
+			lastSent: latestRow?.id ?? null,
+			issue: issueRow?.request
+				? {
+						input: JSON.parse(issueRow.request) as ShareRequest,
+						state: issueRow.state,
+					}
 				: null,
 		};
 	}
 
 	async dismiss(account: StashAccount, id: string) {
 		if (!shareId.test(id)) return;
-		await this.shares.updateOne(
-			{ _id: `${account.id}:${id}`, state: { $in: ["failed", "unknown"] } },
-			{ $set: { dismissed: true } },
-		);
+		this.db.sqlite
+			.query(
+				`UPDATE stash_shares
+				 SET dismissed = 1
+				 WHERE id = ? AND state IN ('failed', 'unknown')`,
+			)
+			.run(`${account.id}:${id}`);
 	}
 
 	async start(account: StashAccount, request: ShareRequest) {
-		const _id = `${account.id}:${request.id}`;
-		const share: Share = {
-			_id,
-			chatId: request.chatId,
-			account: { id: account.id, name: account.name },
-			request,
-			order: new ObjectId(),
+		const id = `${account.id}:${request.id}`;
+		const posts: Post[] = request.posts.map(({ url }) => ({
+			url,
 			state: "queued",
-			posts: request.posts.map(({ url }) => ({ url, state: "queued" })),
-		};
-		const { value, lastErrorObject } = await this.shares.findOneAndUpdate(
-			{ _id },
-			{ $setOnInsert: share },
-			{ upsert: true, returnDocument: "after", projection: { posts: 1 } },
-		);
+		}));
+		const inserted = this.db.sqlite
+			.query(
+				`INSERT OR IGNORE INTO stash_shares
+				 (id, chat_id, account_id, account, request, posts, sort_order, state, dismissed, credited, expires_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', 0, 0, NULL)`,
+			)
+			.run(
+				id,
+				request.chatId,
+				account.id,
+				JSON.stringify({ id: account.id, name: account.name }),
+				JSON.stringify(request),
+				JSON.stringify(posts),
+				this.nextSortOrder(),
+			);
+		const row = this.db.sqlite
+			.query<{ posts: string }, [string]>(
+				"SELECT posts FROM stash_shares WHERE id = ?",
+			)
+			.get(id);
 		this.wake();
 		return {
-			posts: value?.posts ?? share.posts,
-			status: lastErrorObject?.updatedExisting ? 200 : 202,
+			posts: row ? (JSON.parse(row.posts) as Post[]) : posts,
+			status: inserted.changes > 0 ? 202 : 200,
 		};
 	}
 
@@ -188,21 +213,68 @@ export class StashShares {
 		if (!this.pumping) void this.pump();
 	}
 
+	private claimNextShare(): Share | null {
+		return this.db.sqlite.transaction(() => {
+			const activeIds = [...this.active];
+			let row: ShareRow | null;
+			if (activeIds.length > 0) {
+				const placeholders = activeIds.map(() => "?").join(", ");
+				row = this.db.sqlite
+					.query<ShareRow, number[]>(
+						`SELECT id, chat_id, account, request, posts, state
+						 FROM stash_shares
+						 WHERE state = 'queued' AND (account_id IS NULL OR account_id NOT IN (${placeholders}))
+						 ORDER BY sort_order ASC
+						 LIMIT 1`,
+					)
+					.get(...activeIds);
+			} else {
+				row = this.db.sqlite
+					.query<ShareRow, []>(
+						`SELECT id, chat_id, account, request, posts, state
+						 FROM stash_shares
+						 WHERE state = 'queued'
+						 ORDER BY sort_order ASC
+						 LIMIT 1`,
+					)
+					.get();
+			}
+			if (!row) return null;
+			const posts = (JSON.parse(row.posts) as Post[]).map((post) => ({
+				...post,
+				state: "sending" as const,
+			}));
+			this.db.sqlite
+				.query(
+					"UPDATE stash_shares SET state = 'sending', posts = ? WHERE id = ?",
+				)
+				.run(JSON.stringify(posts), row.id);
+			return {
+				_id: row.id,
+				chatId: row.chat_id,
+				posts,
+				account: row.account
+					? (JSON.parse(row.account) as StashAccount)
+					: undefined,
+				request: row.request
+					? (JSON.parse(row.request) as ShareRequest)
+					: undefined,
+				state: "sending" as const,
+			};
+		})();
+	}
+
 	private async pump() {
 		this.pumping = true;
 		try {
 			do {
 				this.wakeRequested = false;
 				while (this.active.size < MAX_ACTIVE_SHARES) {
-					const { value: share } = await this.shares.findOneAndUpdate(
-						{ state: "queued", "account.id": { $nin: [...this.active] } },
-						{ $set: { state: "sending", "posts.$[].state": "sending" } },
-						{ sort: { order: 1 }, returnDocument: "after" },
-					);
+					const share = this.claimNextShare();
 					if (!share) break;
 					const { account, request } = share;
 					if (!account || !request) {
-						await this.finish(share._id, "failed");
+						this.finish(share._id, "failed");
 						continue;
 					}
 					this.active.add(account.id);
@@ -248,7 +320,7 @@ export class StashShares {
 					me: this.bot.botInfo,
 					chat: destination.info,
 					guestMessage: undefined,
-					db: this.database,
+					db: this.db,
 					from: {
 						id: account.id,
 						is_bot: false,
@@ -279,8 +351,10 @@ export class StashShares {
 		// A storage retry must never repeat the Telegram call.
 		for (;;) {
 			try {
-				if (state === "sent") await this.recordUsage(share);
-				await this.finish(share._id, state);
+				this.db.sqlite.transaction(() => {
+					if (state === "sent") this.recordUsage(share);
+					this.finish(share._id, state);
+				})();
 				return;
 			} catch (error) {
 				console.error("[Stash] Could not persist delivery result", error);
@@ -289,18 +363,27 @@ export class StashShares {
 		}
 	}
 
-	private async finish(id: string, state: "sent" | "failed" | "unknown") {
-		await this.shares.updateOne(
-			{ _id: id },
-			{
-				$set: {
-					state,
-					"posts.$[].state": state,
-					expiresAt: retention(),
-					...(state === "sent" && { credited: true }),
-				},
-				...(state === "sent" && { $unset: { request: "" } }),
-			},
-		);
+	private finish(id: string, state: "sent" | "failed" | "unknown") {
+		const row = this.db.sqlite
+			.query<{ posts: string }, [string]>(
+				"SELECT posts FROM stash_shares WHERE id = ?",
+			)
+			.get(id);
+		if (!row) return;
+		const posts = (JSON.parse(row.posts) as Post[]).map((post) => ({
+			...post,
+			state,
+		}));
+		this.db.sqlite
+			.query(
+				`UPDATE stash_shares
+				 SET state = ?,
+				     posts = ?,
+				     expires_at = ?,
+				     credited = CASE WHEN ? = 'sent' THEN 1 ELSE credited END,
+				     request = CASE WHEN ? = 'sent' THEN NULL ELSE request END
+				 WHERE id = ?`,
+			)
+			.run(state, JSON.stringify(posts), retentionMs(), state, state, id);
 	}
 }

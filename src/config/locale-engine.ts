@@ -5,6 +5,6 @@ export function initLocaleEngine(path: string, defaultLanguage = "en") {
 		directory: path,
 		defaultLanguage,
 		defaultLanguageOnMissing: true,
-		useSession: true,
+		useSession: false,
 	});
 }

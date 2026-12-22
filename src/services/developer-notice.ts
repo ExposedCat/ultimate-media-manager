@@ -36,7 +36,7 @@ function readLifeboxGroupIds(sqlitePath: string): Set<number> {
 	const sqlite = new SqliteDatabase(sqlitePath, { readonly: true });
 	try {
 		sqlite.run("PRAGMA query_only = ON");
-		sqlite.run("PRAGMA busy_timeout = 2000");
+		sqlite.run("PRAGMA busy_timeout = 100");
 		const rows = sqlite
 			.query<{ group_id: number }, []>("SELECT group_id FROM groups")
 			.all();
@@ -530,44 +530,70 @@ export function emitDeveloperNoticeTelemetry(
 	}
 }
 
-function isDuplicateKeyError(error: unknown): boolean {
-	return (
-		typeof error === "object" &&
-		error !== null &&
-		"code" in error &&
-		(error as { code?: unknown }).code === 11000
-	);
-}
-
-async function incrementDailyMediaCounter(
-	collection: Database["developerNoticeCounter"],
+function incrementDailyMediaCounter(
+	db: Database,
 	chatId: number,
 	day: string,
-): Promise<number | null> {
-	const incremented = await collection.findOneAndUpdate(
-		{ chatId, day },
-		{ $inc: { mediaCount: 1 } },
-		{ returnDocument: "after" },
-	);
-	if (incremented.value) return incremented.value.mediaCount;
+): number | null {
+	const row = db.sqlite
+		.query<{ media_count: number }, [number, string]>(
+			`INSERT INTO developer_notice_counters (chat_id, day, media_count)
+			 VALUES (?, ?, 1)
+			 ON CONFLICT(chat_id) DO UPDATE SET
+			   media_count = CASE WHEN day = excluded.day THEN media_count + 1 ELSE 1 END,
+			   day = excluded.day
+			 RETURNING media_count`,
+		)
+		.get(chatId, day);
+	return row?.media_count ?? null;
+}
 
-	try {
-		const reset = await collection.findOneAndUpdate(
-			{ chatId, day: { $ne: day } },
-			{ $set: { day, mediaCount: 1 } },
-			{ upsert: true, returnDocument: "after" },
-		);
-		if (reset.value) return reset.value.mediaCount;
-	} catch (error) {
-		if (!isDuplicateKeyError(error)) throw error;
-	}
+export function getDeveloperNoticeRecord(db: Database, id: string) {
+	const row = db.sqlite
+		.query<
+			{
+				id: string;
+				chat_id: number;
+				chat_type: string;
+				mode: "group" | "guest";
+				sent_at: number;
+				dismissed_at: number | null;
+				clean_message: string;
+			},
+			[string]
+		>(
+			`SELECT id, chat_id, chat_type, mode, sent_at, dismissed_at, clean_message
+			 FROM developer_notices
+			 WHERE id = ?`,
+		)
+		.get(id);
+	if (!row) return null;
+	return {
+		_id: row.id,
+		chatId: row.chat_id,
+		chatType: row.chat_type,
+		mode: row.mode,
+		sentAt: new Date(row.sent_at),
+		...(row.dismissed_at !== null && {
+			dismissedAt: new Date(row.dismissed_at),
+		}),
+		cleanMessage: JSON.parse(row.clean_message) as InputRichMessageWithoutUpload,
+	};
+}
 
-	const retried = await collection.findOneAndUpdate(
-		{ chatId, day },
-		{ $inc: { mediaCount: 1 } },
-		{ returnDocument: "after" },
-	);
-	return retried.value?.mediaCount ?? null;
+export function markDeveloperNoticeDismissed(
+	db: Database,
+	id: string,
+	dismissedAt: Date,
+): boolean {
+	const result = db.sqlite
+		.query(
+			`UPDATE developer_notices
+			 SET dismissed_at = ?
+			 WHERE id = ? AND dismissed_at IS NULL`,
+		)
+		.run(dismissedAt.getTime(), id);
+	return result.changes > 0;
 }
 
 export async function reserveDeveloperNotice(
@@ -610,11 +636,7 @@ export async function reserveDeveloperNotice(
 
 	if (!force && db) {
 		try {
-			const count = await incrementDailyMediaCounter(
-				db.developerNoticeCounter,
-				chat.id,
-				day,
-			);
+			const count = incrementDailyMediaCounter(db, chat.id, day);
 			if (count === null) return null;
 			mediaCount = count;
 		} catch (error) {
@@ -631,10 +653,13 @@ export async function reserveDeveloperNotice(
 			if (rolledBack) return;
 			rolledBack = true;
 			try {
-				await db.developerNoticeCounter.updateOne(
-					{ chatId: chat.id, day, mediaCount: { $gt: 0 } },
-					{ $inc: { mediaCount: -1 } },
-				);
+				db.sqlite
+					.query(
+						`UPDATE developer_notice_counters
+						 SET media_count = media_count - 1
+						 WHERE chat_id = ? AND day = ? AND media_count > 0`,
+					)
+					.run(chat.id, day);
 			} catch (error) {
 				console.warn(
 					"[DeveloperNotice] Failed to rollback chat media counter",
@@ -680,17 +705,25 @@ export async function reserveDeveloperNotice(
 		prepare: async (cleanMessage) => {
 			if (mode !== "guest" || !noticeId || !db) return;
 			try {
-				await db.developerNotice.replaceOne(
-					{ _id: noticeId },
-					{
-						chatId: chat.id,
-						chatType: chat.type,
-						mode: "guest",
-						sentAt,
-						cleanMessage,
-					},
-					{ upsert: true },
-				);
+				db.sqlite
+					.query(
+						`INSERT INTO developer_notices (id, chat_id, chat_type, mode, sent_at, dismissed_at, clean_message)
+						 VALUES (?, ?, ?, 'guest', ?, NULL, ?)
+						 ON CONFLICT(id) DO UPDATE SET
+						   chat_id = excluded.chat_id,
+						   chat_type = excluded.chat_type,
+						   mode = excluded.mode,
+						   sent_at = excluded.sent_at,
+						   dismissed_at = NULL,
+						   clean_message = excluded.clean_message`,
+					)
+					.run(
+						noticeId,
+						chat.id,
+						chat.type,
+						sentAt.getTime(),
+						JSON.stringify(cleanMessage),
+					);
 				storedGuestNotice = true;
 			} catch (error) {
 				console.warn("[DeveloperNotice] Failed to store guest notice", {
@@ -718,7 +751,9 @@ export async function reserveDeveloperNotice(
 			if (storedGuestNotice && noticeId && db) {
 				storedGuestNotice = false;
 				try {
-					await db.developerNotice.deleteOne({ _id: noticeId });
+					db.sqlite
+						.query("DELETE FROM developer_notices WHERE id = ?")
+						.run(noticeId);
 				} catch (error) {
 					console.warn("[DeveloperNotice] Failed to clean up guest notice", {
 						chatId: chat.id,

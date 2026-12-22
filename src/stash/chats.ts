@@ -1,10 +1,13 @@
 import { GrammyError } from "grammy";
 import type { ChatFullInfo, ChatMember } from "grammy/types";
-import type { Database } from "../types/database.ts";
+import { mergeSettings } from "../services/chat.ts";
+import type { Chat, Database, UserSettings } from "../types/database.ts";
 import type { Bot } from "../types/telegram.ts";
 import type { StashAccount } from "./auth.ts";
 
 type Destination = { id: number; name: string; avatar?: string };
+
+const DISCOVERY_CONCURRENCY = 5;
 
 function canShare(member: ChatMember, chat: ChatFullInfo) {
 	switch (member.status) {
@@ -45,10 +48,11 @@ export class StashChats {
 			if (chatId === userId) return await api.getChat(chatId);
 			const member = await api.getChatMember(chatId, userId);
 			if (member.status === "left" || member.status === "kicked") return null;
-			const chat = await api.getChat(chatId);
-			if (!canShare(member, chat)) return null;
-			const bot = await api.getChatMember(chatId, this.bot.botInfo.id);
-			return canShare(bot, chat) ? chat : null;
+			const [chat, bot] = await Promise.all([
+				api.getChat(chatId),
+				api.getChatMember(chatId, this.bot.botInfo.id),
+			]);
+			return canShare(member, chat) && canShare(bot, chat) ? chat : null;
 		} catch (error) {
 			if (error instanceof GrammyError && [400, 403].includes(error.error_code))
 				return null;
@@ -59,10 +63,30 @@ export class StashChats {
 	async authorizedChat(chatId: number, account: StashAccount) {
 		if (chatId === this.cacheChatId || (chatId > 0 && chatId !== account.id))
 			return null;
-		const settings =
-			chatId === account.id
-				? await this.db.userSettings.findOne({ userId: chatId })
-				: await this.db.chat.findOne({ chatId });
+		let settings: Chat | UserSettings | null;
+		if (chatId === account.id) {
+			const row = this.db.sqlite
+				.query<{ user_id: number; settings: string }, [number]>(
+					"SELECT user_id, settings FROM user_settings WHERE user_id = ?",
+				)
+				.get(chatId);
+			settings = row
+				? { userId: row.user_id, settings: mergeSettings(JSON.parse(row.settings)) }
+				: null;
+		} else {
+			const row = this.db.sqlite
+				.query<{ chat_id: number; title: string; settings: string }, [number]>(
+					"SELECT chat_id, title, settings FROM chats WHERE chat_id = ?",
+				)
+				.get(chatId);
+			settings = row
+				? {
+						chatId: row.chat_id,
+						title: row.title,
+						settings: mergeSettings(JSON.parse(row.settings)),
+					}
+				: null;
+		}
 		if (!settings) return null;
 		const info = await this.chatInfo(chatId, account.id);
 		return info ? { settings, info } : null;
@@ -71,7 +95,12 @@ export class StashChats {
 	private async avatar(fileId: string | undefined) {
 		if (!fileId) return;
 		const cached = this.avatarCache.get(fileId);
-		if (cached && cached.until > Date.now()) return cached.url;
+		if (cached && cached.until > Date.now()) {
+			this.avatarCache.delete(fileId);
+			this.avatarCache.set(fileId, cached);
+			return cached.url;
+		}
+		if (cached) this.avatarCache.delete(fileId);
 		try {
 			const file = await this.bot.api.getFile(fileId);
 			if (!file.file_path) return;
@@ -90,8 +119,11 @@ export class StashChats {
 			const bytes = new Uint8Array(await response.arrayBuffer());
 			if (bytes.length > 64_000 || bytes[0] !== 0xff || bytes[1] !== 0xd8)
 				return;
-			const url = `data:image/jpeg;base64,${btoa(String.fromCharCode(...bytes))}`;
-			if (this.avatarCache.size >= 256) this.avatarCache.clear();
+			const url = `data:image/jpeg;base64,${Buffer.from(bytes).toString("base64")}`;
+			if (this.avatarCache.size >= 256) {
+				const oldest = this.avatarCache.keys().next().value;
+				if (oldest !== undefined) this.avatarCache.delete(oldest);
+			}
 			this.avatarCache.set(fileId, { url, until: Date.now() + 15 * 60 * 1000 });
 			return url;
 		} catch {
@@ -135,35 +167,43 @@ export class StashChats {
 		const privateChat =
 			account.id === this.cacheChatId
 				? null
-				: await this.db.userSettings.findOne(
-						{ userId: account.id },
-						{ projection: { _id: 1 } },
-					);
-		const destinations = new Map<number, Destination>();
-		const batch: number[] = [];
-		const add = async (id: number) => {
-			const chat = await this.chatInfo(id, account.id);
-			if (!chat) return;
-			destinations.set(id, {
-				id,
-				name: chat.type === "private" ? account.name : chat.title,
-				avatar: await this.avatar(chat.photo?.small_file_id),
-			});
-		};
-		if (privateChat) batch.push(account.id);
+				: this.db.sqlite
+						.query<{ user_id: number }, [number]>(
+							"SELECT user_id FROM user_settings WHERE user_id = ?",
+						)
+						.get(account.id);
+		const groupRows = this.db.sqlite
+			.query<{ chat_id: number }, [number]>(
+				"SELECT chat_id FROM chats WHERE chat_id < 0 AND chat_id != ?",
+			)
+			.all(this.cacheChatId);
 
-		const cursor = this.db.chat.find(
-			{ chatId: { $lt: 0, $ne: this.cacheChatId } },
-			{ projection: { chatId: 1 } },
-		);
-		const seen = new Set<number>();
-		for await (const { chatId } of cursor) {
-			if (seen.has(chatId)) continue;
-			seen.add(chatId);
-			batch.push(chatId);
-			if (batch.length >= 5) await Promise.all(batch.splice(0).map(add));
+		const chatIds: number[] = [];
+		if (privateChat) chatIds.push(account.id);
+		for (const row of groupRows) {
+			chatIds.push(row.chat_id);
 		}
-		await Promise.all(batch.map(add));
+
+		const destinations = new Map<number, Destination>();
+		let nextIndex = 0;
+		const worker = async () => {
+			while (nextIndex < chatIds.length) {
+				const id = chatIds[nextIndex++];
+				const chat = await this.chatInfo(id, account.id);
+				if (!chat) continue;
+				destinations.set(id, {
+					id,
+					name: chat.type === "private" ? account.name : chat.title,
+					avatar: await this.avatar(chat.photo?.small_file_id),
+				});
+			}
+		};
+		await Promise.all(
+			Array.from(
+				{ length: Math.min(DISCOVERY_CONCURRENCY, chatIds.length) },
+				worker,
+			),
+		);
 		return [...destinations.values()].sort((a, b) =>
 			a.name.localeCompare(b.name),
 		);

@@ -194,19 +194,28 @@ export async function buildDownloadResponse(
 			metadata,
 		);
 		const captionsEnabled = responseCaptionEnabled(ctx, data.sourceType);
+		let cachedText: string | undefined;
 		return {
 			baseText,
-			baseTextWithoutComments: buildDownloadResponseBaseText(
-				ctx,
-				data,
-				null,
-				undefined,
-				{ ...metadata, comments: [] },
-			),
+			baseTextWithoutComments: metadata?.comments?.length
+				? buildDownloadResponseBaseText(ctx, data, null, undefined, {
+						...metadata,
+						comments: [],
+					})
+				: baseText,
 			captionEnabled: captionsEnabled,
 			media: null,
 			sourceType: data.sourceType,
-			text: buildDownloadResponseText(ctx, data, null, undefined, metadata),
+			get text() {
+				cachedText ??= buildDownloadResponseText(
+					ctx,
+					data,
+					null,
+					undefined,
+					metadata,
+				);
+				return cachedText;
+			},
 			error,
 			errorCode,
 			reason,
@@ -222,25 +231,28 @@ export async function buildDownloadResponse(
 		undefined,
 		media.metadata,
 	);
+	let cachedText: string | undefined;
 	return {
 		baseText,
-		baseTextWithoutComments: buildDownloadResponseBaseText(
-			ctx,
-			data,
-			attributionKind,
-			undefined,
-			{ ...media.metadata, comments: [] },
-		),
+		baseTextWithoutComments: media.metadata?.comments?.length
+			? buildDownloadResponseBaseText(ctx, data, attributionKind, undefined, {
+					...media.metadata,
+					comments: [],
+				})
+			: baseText,
 		captionEnabled: responseCaptionEnabled(ctx, data.sourceType),
 		media,
 		metadata: media.metadata,
 		sourceType: data.sourceType,
-		text: buildDownloadResponseText(
-			ctx,
-			data,
-			attributionKind,
-			undefined,
-			media.metadata,
-		),
+		get text() {
+			cachedText ??= buildDownloadResponseText(
+				ctx,
+				data,
+				attributionKind,
+				undefined,
+				media.metadata,
+			);
+			return cachedText;
+		},
 	};
 }

@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import type { Collection, Db } from "mongodb";
+import type { Database } from "../types/database.ts";
 
 export type StashAccount = {
 	id: number;
@@ -7,30 +7,31 @@ export type StashAccount = {
 	picture?: string;
 };
 
-type Session = {
-	_id: string;
-	account: StashAccount;
-	expiresAt: Date;
+type SessionRow = {
+	account: string;
+	expires_at: number;
 };
 
-type Login = {
-	_id: string;
+type LoginRow = {
 	verifier: string;
-	browserKey: string;
-	expiresAt: Date;
+};
+
+type CachedSession = {
+	account: StashAccount;
+	expiresAt: number;
+	cachedUntil: number;
 };
 
 const TELEGRAM = "https://oauth.telegram.org";
 const LOGIN_SECONDS = 600;
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
+const SESSION_CACHE_TTL_MS = 60_000;
+const MAX_SESSION_CACHE_ENTRIES = 1_024;
 const encoder = new TextEncoder();
 const keys = createRemoteJWKSet(new URL("/.well-known/jwks.json", TELEGRAM));
 
 function base64Url(bytes: Uint8Array) {
-	return btoa(String.fromCharCode(...bytes))
-		.replaceAll("+", "-")
-		.replaceAll("/", "_")
-		.replace(/=+$/, "");
+	return Buffer.from(bytes).toString("base64url");
 }
 
 function randomToken() {
@@ -56,26 +57,23 @@ function readCookie(request: Request, name: string) {
 	}
 }
 
-function expiresIn(seconds: number) {
-	return new Date(Date.now() + seconds * 1000);
+function expiresInMs(seconds: number) {
+	return Date.now() + seconds * 1000;
 }
 
 export class StashAuth {
-	private readonly sessions: Collection<Session>;
-	private readonly logins: Collection<Login>;
 	private readonly secure: boolean;
 	private readonly sessionName: string;
 	private readonly loginName: string;
 	private readonly callback: string;
+	private readonly sessionCache = new Map<string, CachedSession>();
 
 	constructor(
-		db: Db,
+		private readonly db: Database,
 		readonly origin: string,
 		private readonly clientId: string,
 		private readonly secret: string | undefined,
 	) {
-		this.sessions = db.collection("stashSessions");
-		this.logins = db.collection("stashLogins");
 		this.secure = origin.startsWith("https:");
 		this.sessionName = this.secure ? "__Host-ummr_session" : "ummr_session";
 		this.loginName = this.secure ? "__Host-ummr_login" : "ummr_login";
@@ -86,12 +84,7 @@ export class StashAuth {
 		return Boolean(this.secret);
 	}
 
-	async init() {
-		await Promise.all([
-			this.sessions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
-			this.logins.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
-		]);
-	}
+	async init() {}
 
 	private cookie(name: string, value: string, seconds: number) {
 		return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${this.secure ? "; Secure" : ""}`;
@@ -103,20 +96,53 @@ export class StashAuth {
 			: readCookie(request, this.sessionName);
 	}
 
+	private cacheSession(tokenHash: string, account: StashAccount, expiresAt: number) {
+		this.sessionCache.delete(tokenHash);
+		if (this.sessionCache.size >= MAX_SESSION_CACHE_ENTRIES) {
+			const oldest = this.sessionCache.keys().next().value;
+			if (oldest) this.sessionCache.delete(oldest);
+		}
+		this.sessionCache.set(tokenHash, {
+			account,
+			expiresAt,
+			cachedUntil: Math.min(expiresAt, Date.now() + SESSION_CACHE_TTL_MS),
+		});
+	}
+
 	async account(request: Request, extension = false) {
 		const token = this.sessionToken(request, extension);
 		if (!validToken(token)) return null;
-		const session = await this.sessions.findOne({
-			_id: await hash(token),
-			expiresAt: { $gt: new Date() },
-		});
-		return session?.account ?? null;
+		const tokenHash = await hash(token);
+		const now = Date.now();
+		const cached = this.sessionCache.get(tokenHash);
+		if (cached) {
+			if (now < cached.cachedUntil && now < cached.expiresAt) {
+				this.sessionCache.delete(tokenHash);
+				this.sessionCache.set(tokenHash, cached);
+				return cached.account;
+			}
+			this.sessionCache.delete(tokenHash);
+		}
+		const row = this.db.sqlite
+			.query<SessionRow, [string, number]>(
+				"SELECT account, expires_at FROM stash_sessions WHERE id = ? AND expires_at > ?",
+			)
+			.get(tokenHash, now);
+		if (!row) return null;
+		const account = JSON.parse(row.account) as StashAccount;
+		this.cacheSession(tokenHash, account, row.expires_at);
+		return account;
 	}
 
 	async logout(request: Request) {
 		const token = this.sessionToken(request, false);
-		if (validToken(token))
-			await this.sessions.deleteOne({ _id: await hash(token) });
+		if (validToken(token)) {
+			const tokenHash = await hash(token);
+			this.sessionCache.delete(tokenHash);
+			this.db.sqlite
+				.query("DELETE FROM stash_sessions WHERE id = ?")
+				.run(tokenHash);
+		}
 		return this.cookie(this.sessionName, "", 0);
 	}
 
@@ -125,12 +151,16 @@ export class StashAuth {
 		const verifier = randomToken();
 		const browserKey = randomToken();
 
-		await this.logins.insertOne({
-			_id: await hash(state),
-			browserKey: await hash(browserKey),
-			verifier,
-			expiresAt: expiresIn(LOGIN_SECONDS),
-		});
+		const [stateHash, browserKeyHash, challenge] = await Promise.all([
+			hash(state),
+			hash(browserKey),
+			hash(verifier),
+		]);
+		this.db.sqlite
+			.query(
+				"INSERT INTO stash_logins (id, verifier, browser_key, expires_at) VALUES (?, ?, ?, ?)",
+			)
+			.run(stateHash, verifier, browserKeyHash, expiresInMs(LOGIN_SECONDS));
 		const url = new URL("/auth", TELEGRAM);
 		url.search = new URLSearchParams({
 			client_id: this.clientId,
@@ -138,7 +168,7 @@ export class StashAuth {
 			response_type: "code",
 			scope: "openid profile",
 			state,
-			code_challenge: await hash(verifier),
+			code_challenge: challenge,
 			code_challenge_method: "S256",
 		}).toString();
 		return {
@@ -154,17 +184,23 @@ export class StashAuth {
 		const browserKey = readCookie(request, this.loginName);
 		if (!this.secret || !validToken(state) || !validToken(browserKey))
 			return null;
-		const { value: login } = await this.logins.findOneAndDelete({
-			_id: await hash(state),
-			browserKey: await hash(browserKey),
-			expiresAt: { $gt: new Date() },
-		});
+		const [stateHash, browserKeyHash] = await Promise.all([
+			hash(state),
+			hash(browserKey),
+		]);
+		const login = this.db.sqlite
+			.query<LoginRow, [string, string, number]>(
+				`DELETE FROM stash_logins
+				 WHERE id = ? AND browser_key = ? AND expires_at > ?
+				 RETURNING verifier`,
+			)
+			.get(stateHash, browserKeyHash, Date.now());
 		if (!login || !code) return null;
 
 		const response = await fetch(new URL("/token", TELEGRAM), {
 			method: "POST",
 			headers: {
-				Authorization: `Basic ${btoa(`${this.clientId}:${this.secret}`)}`,
+				Authorization: `Basic ${Buffer.from(`${this.clientId}:${this.secret}`).toString("base64")}`,
 			},
 			body: new URLSearchParams({
 				grant_type: "authorization_code",
@@ -211,11 +247,14 @@ export class StashAuth {
 					: undefined,
 		};
 		const token = randomToken();
-		await this.sessions.insertOne({
-			_id: await hash(token),
-			account,
-			expiresAt: expiresIn(SESSION_SECONDS),
-		});
+		const tokenHash = await hash(token);
+		const expiresAt = expiresInMs(SESSION_SECONDS);
+		this.db.sqlite
+			.query(
+				"INSERT INTO stash_sessions (id, account, expires_at) VALUES (?, ?, ?)",
+			)
+			.run(tokenHash, JSON.stringify(account), expiresAt);
+		this.cacheSession(tokenHash, account, expiresAt);
 		return [
 			this.cookie(this.sessionName, token, SESSION_SECONDS),
 			this.cookie(this.loginName, "", 0),

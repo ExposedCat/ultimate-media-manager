@@ -10,6 +10,7 @@ import type {
 	Update,
 } from "grammy/types";
 
+import { openDatabase } from "../src/config/database.ts";
 import { developerNoticeController } from "../src/controllers/developer-notice.ts";
 import {
 	DEVELOPER_NOTICE_ID,
@@ -42,119 +43,78 @@ type FakeCounterDoc = {
 };
 
 function createFakeDb() {
-	const counters = new Map<number, FakeCounterDoc>();
-	const notices = new Map<string, DeveloperNoticeRecord>();
-
-	const matchesDay = (
-		existing: FakeCounterDoc | undefined,
-		dayFilter: string | { $ne: string } | undefined,
-	) => {
-		if (!existing) return false;
-		if (dayFilter === undefined) return true;
-		if (typeof dayFilter === "string") return existing.day === dayFilter;
-		return existing.day !== dayFilter.$ne;
-	};
-
-	const db = {
-		developerNoticeCounter: {
-			async findOneAndUpdate(
-				filter: { chatId: number; day?: string | { $ne: string } },
-				update: {
-					$inc?: { mediaCount: number };
-					$set?: { day: string; mediaCount: number };
-				},
-				options?: { upsert?: boolean },
-			) {
-				const existing = counters.get(filter.chatId);
-				if (matchesDay(existing, filter.day) && existing) {
-					const next: FakeCounterDoc = {
-						...existing,
-						...(update.$set && {
-							day: update.$set.day,
-							mediaCount: update.$set.mediaCount,
-						}),
-						...(update.$inc && {
-							mediaCount: existing.mediaCount + update.$inc.mediaCount,
-						}),
-					};
-					counters.set(filter.chatId, next);
-					return { value: structuredClone(next) as DeveloperNoticeCounter };
-				}
-				if (options?.upsert) {
-					if (existing) {
-						const err = new Error("E11000 duplicate key error") as Error & {
-							code: number;
-						};
-						err.code = 11000;
-						throw err;
-					}
-					const created: FakeCounterDoc = {
-						chatId: filter.chatId,
-						day: update.$set?.day ?? (typeof filter.day === "string" ? filter.day : ""),
-						mediaCount: update.$set?.mediaCount ?? update.$inc?.mediaCount ?? 0,
-					};
-					counters.set(filter.chatId, created);
-					return { value: structuredClone(created) as DeveloperNoticeCounter };
-				}
-				return { value: null };
-			},
-			async updateOne(
-				filter: { chatId: number; day?: string; mediaCount?: { $gt: number } },
-				update: { $inc: { mediaCount: number } },
-			) {
-				const existing = counters.get(filter.chatId);
-				if (
-					!existing ||
-					(filter.day !== undefined && existing.day !== filter.day) ||
-					(filter.mediaCount?.$gt !== undefined &&
-						!(existing.mediaCount > filter.mediaCount.$gt))
-				) {
-					return { modifiedCount: 0 };
-				}
-				counters.set(filter.chatId, {
-					...existing,
-					mediaCount: existing.mediaCount + update.$inc.mediaCount,
-				});
-				return { modifiedCount: 1 };
-			},
+	const db = openDatabase(":memory:");
+	const counters = {
+		get size() {
+			return (
+				db.sqlite
+					.query<{ count: number }, []>(
+						"SELECT COUNT(*) AS count FROM developer_notice_counters",
+					)
+					.get()?.count ?? 0
+			);
 		},
-		developerNotice: {
-			async replaceOne(
-				filter: { _id: string },
-				doc: Omit<DeveloperNoticeRecord, "_id">,
-			) {
-				notices.set(filter._id, structuredClone({ _id: filter._id, ...doc }));
-				return { acknowledged: true };
-			},
-			async deleteOne(filter: { _id: string }) {
-				notices.delete(filter._id);
-				return { deletedCount: 1 };
-			},
-			async findOne(filter: { _id: string }) {
-				const found = notices.get(filter._id);
-				return found ? structuredClone(found) : null;
-			},
-			async findOneAndUpdate(
-				filter: { _id: string; dismissedAt?: { $exists: boolean } },
-				update: { $set: { dismissedAt: Date } },
-			) {
-				const existing = notices.get(filter._id);
-				if (!existing) return { value: null };
-				if (filter.dismissedAt?.$exists === false && existing.dismissedAt) {
-					return { value: null };
-				}
-				const previous = structuredClone(existing);
-				notices.set(filter._id, {
-					...existing,
-					dismissedAt: update.$set.dismissedAt,
-				});
-				return { value: previous };
-			},
+		get(chatId: number): FakeCounterDoc | undefined {
+			const row = db.sqlite
+				.query<{ chat_id: number; day: string; media_count: number }, [number]>(
+					"SELECT chat_id, day, media_count FROM developer_notice_counters WHERE chat_id = ?",
+				)
+				.get(chatId);
+			return row
+				? {
+						chatId: row.chat_id,
+						day: row.day,
+						mediaCount: row.media_count,
+					}
+				: undefined;
+		},
+		set(chatId: number, doc: FakeCounterDoc) {
+			db.sqlite
+				.query(
+					`INSERT INTO developer_notice_counters (chat_id, day, media_count)
+					 VALUES (?, ?, ?)
+					 ON CONFLICT(chat_id) DO UPDATE SET day = excluded.day, media_count = excluded.media_count`,
+				)
+				.run(chatId, doc.day ?? "", doc.mediaCount);
+		},
+	};
+	const notices = {
+		get size() {
+			return (
+				db.sqlite
+					.query<{ count: number }, []>(
+						"SELECT COUNT(*) AS count FROM developer_notices",
+					)
+					.get()?.count ?? 0
+			);
+		},
+		set(id: string, record: DeveloperNoticeRecord) {
+			db.sqlite
+				.query(
+					`INSERT INTO developer_notices (id, chat_id, chat_type, mode, sent_at, dismissed_at, clean_message)
+					 VALUES (?, ?, ?, ?, ?, ?, ?)
+					 ON CONFLICT(id) DO UPDATE SET
+					   chat_id = excluded.chat_id,
+					   chat_type = excluded.chat_type,
+					   mode = excluded.mode,
+					   sent_at = excluded.sent_at,
+					   dismissed_at = excluded.dismissed_at,
+					   clean_message = excluded.clean_message`,
+				)
+				.run(
+					id,
+					record.chatId,
+					record.chatType,
+					record.mode,
+					record.sentAt.getTime(),
+					record.dismissedAt ? record.dismissedAt.getTime() : null,
+					JSON.stringify(record.cleanMessage),
+				);
 		},
 	};
 
 	return {
-		db: db as unknown as Database,
+		db,
 		counters,
 		notices,
 	};

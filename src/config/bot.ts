@@ -2,7 +2,7 @@ import type { I18n } from "@grammyjs/i18n";
 import { type SpanDefinitions, openTelemetry } from "@grammyjs/opentelemetry";
 import { run } from "@grammyjs/runner";
 import { DiagLogLevel } from "@opentelemetry/api";
-import { Bot as TelegramBot, session } from "grammy";
+import { Bot as TelegramBot } from "grammy";
 
 import { channelPostController } from "../controllers/channel-post.ts";
 import { contextMessageController } from "../controllers/context-message.ts";
@@ -51,16 +51,20 @@ function extendContext(bot: Bot, database: Database) {
 
 			if (ctx.chat.type === "private") {
 				if (ctx.guestMessage) {
-					guestReceiverUser = await getUserSettings({
-						db: database,
-						userId: ctx.chat.id,
-					});
-					if (ctx.from.id !== ctx.chat.id) {
-						guestSenderUser = await getUserSettings({
+					const [receiver, sender] = await Promise.all([
+						getUserSettings({
 							db: database,
-							userId: ctx.from.id,
-						});
-					}
+							userId: ctx.chat.id,
+						}),
+						ctx.from.id !== ctx.chat.id
+							? getUserSettings({
+									db: database,
+									userId: ctx.from.id,
+								})
+							: Promise.resolve(null),
+					]);
+					guestReceiverUser = receiver;
+					guestSenderUser = sender;
 				} else {
 					user = await getOrCreateUserSettings({
 						db: database,
@@ -92,12 +96,6 @@ function setupMiddlewares(bot: Bot, localeEngine: I18n) {
 	});
 	bot.use(telemetryMiddleware);
 	bot.api.config.use(telemetryTransformer);
-	bot.use(
-		session({
-			getSessionKey: (ctx) =>
-				ctx.chat?.id.toString() ?? ctx.from?.id.toString() ?? "null",
-		}),
-	);
 	bot.use(localeEngine.middleware());
 	bot.catch(console.error);
 }

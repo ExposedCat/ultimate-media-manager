@@ -21,7 +21,7 @@ import {
 } from "./media.ts";
 import type { MediaCacheScope } from "./media-file-cache.ts";
 import { slideshowDelay } from "./slideshow.ts";
-import { addSlideshowCounter } from "./slideshow-counter.ts";
+import { addSlideshowCounterVideo } from "./slideshow-counter.ts";
 import { warpFetch } from "./warp.ts";
 
 export const POSTFETCH_MAX_BYTES = 50_000_000;
@@ -93,23 +93,17 @@ export async function downloadResolvedPostfetch(
 	fetcher = warpFetch,
 ): Promise<DownloadMediaResult> {
 	const delay = slideshowDelay(options);
-	const files = await downloadPostfetchItems(result, options, fetcher);
-	console.info("[Postfetch] Resolved media", {
-		id: result.id,
-		platform: result.platform,
-		itemKinds: result.items.map((item) => item.kind),
-		slideshowDelay: delay,
-		fileCount: files.length,
-	});
 	const meta = toCaptionMeta(result);
 	const cacheScope = buildCacheScope(result, options);
 	const platform = result.platform as string;
-	// Keep comment attachments after the post/quote attachments, with ownership
-	// retained in metadata for both fresh uploads and Telegram file-id reuse.
-	if (
-		meta &&
-		(platform === "twitter" || platform === "reddit" || platform === "threads")
-	) {
+	const hasComments =
+		Boolean(meta) &&
+		(platform === "twitter" ||
+			platform === "reddit" ||
+			platform === "threads");
+
+	const downloadComments = async () => {
+		if (!hasComments || !meta) return [] as DownloadMediaFile[];
 		try {
 			const selected = commentSections(result.comments, (comment) => ({
 				text: comment.metadata.text,
@@ -129,11 +123,27 @@ export async function downloadResolvedPostfetch(
 				})),
 			);
 			meta.comments = downloaded.map((comment) => comment.metadata);
-			files.push(...downloaded.flatMap((comment) => comment.files));
+			return downloaded.flatMap((comment) => comment.files);
 		} catch {
 			meta.comments = [];
+			return [];
 		}
-	}
+	};
+
+	// Download post media and comment attachments concurrently, keeping comment
+	// attachments after post/quote attachments in final order.
+	const [postFiles, commentFiles] = await Promise.all([
+		downloadPostfetchItems(result, options, fetcher),
+		downloadComments(),
+	]);
+	const files = commentFiles.length > 0 ? [...postFiles, ...commentFiles] : postFiles;
+	console.info("[Postfetch] Resolved media", {
+		id: result.id,
+		platform: result.platform,
+		itemKinds: result.items.map((item) => item.kind),
+		slideshowDelay: delay,
+		fileCount: postFiles.length,
+	});
 	const resolved = bundle(files);
 	return resolved
 		? { ...resolved, metadata: meta, cacheScope }
@@ -173,25 +183,22 @@ async function downloadSlideshow(
 		delay: delay * 1000,
 		ffmpegPath: APP_ENV.FFMPEG_PATH,
 	});
-	const blob = await addSlideshowCounter(rawBlob, {
+	const video = await addSlideshowCounterVideo(rawBlob, {
 		slideCount: result.items.length - 1,
 		delaySeconds: delay,
 		ffmpegPath: APP_ENV.FFMPEG_PATH,
 	});
-	// Reuse Postfetch's upload metadata/thumbnail path on the local generated Blob.
-	const url = URL.createObjectURL(blob);
-	try {
-		const video = await downloadBlob(url, {
-			ffmpegPath: APP_ENV.FFMPEG_PATH,
-			remux: true,
-		});
-		return await toVideoFile(
-			video,
-			`${result.archiveFilename.replace(/\.zip$/i, "")}_slideshow.mp4`,
-		);
-	} finally {
-		URL.revokeObjectURL(url);
-	}
+	return {
+		contentType: "video/mp4",
+		data: video.data,
+		duration: video.duration,
+		extension: "mp4",
+		filename: `${result.archiveFilename.replace(/\.zip$/i, "")}_slideshow.mp4`,
+		height: video.height,
+		mediaKind: "video",
+		thumbnail: video.thumbnail,
+		width: video.width,
+	};
 }
 
 async function toVideoFile(

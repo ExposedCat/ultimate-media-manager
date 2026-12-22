@@ -75,6 +75,7 @@ export default defineContentScript({
 			HTMLElement,
 			{ button: HTMLButtonElement; target: XPostTarget }
 		>();
+		const dirtyElements = new Set<HTMLElement>();
 		let pending: ShareRequest | undefined;
 		let queue: QueueStatus = { active: 0, issue: null, lastSent: null };
 		let queuePoll = 0;
@@ -308,14 +309,14 @@ export default defineContentScript({
 					if (selected.size) void loadChats(true, false, true);
 					else void request("chats", { rerank: true });
 				}
-				updateTheme();
 				paint();
+				if (!host.hidden) updateTheme();
 			} else if (response.status === 401) {
 				queue = { active: 0, issue: null, lastSent: null };
 				paint();
 				return;
 			}
-			if (!response.ok || queue.active)
+			if ((!response.ok || queue.active) && !document.hidden)
 				pollTimer = setTimeout(syncQueue, response.ok ? 1500 : 5000);
 		}
 
@@ -392,8 +393,19 @@ export default defineContentScript({
 		function scan() {
 			refreshPending = false;
 			if (ctx.isInvalid) return;
+			const reuse = new Map<HTMLElement, XPostTarget>();
+			for (const [element, entry] of buttons) {
+				if (
+					!dirtyElements.has(element) &&
+					element.isConnected &&
+					entry.button.parentElement === (entry.target.toolbar ?? element)
+				) {
+					reuse.set(element, entry.target);
+				}
+			}
+			dirtyElements.clear();
 			const active = new Set<HTMLElement>();
-			for (const target of xPostTargets()) {
+			for (const target of xPostTargets(reuse)) {
 				const { element, toolbar, before, quote } = target;
 				active.add(element);
 				const existing = buttons.get(element);
@@ -451,7 +463,19 @@ export default defineContentScript({
 		actionButton.addEventListener("click", (event) => {
 			if (event.isTrusted) buttonAction?.();
 		});
-		const observer = new MutationObserver(() => {
+		const observer = new MutationObserver((records) => {
+			for (const record of records) {
+				const node =
+					record.target instanceof Element
+						? record.target
+						: record.target.parentElement;
+				const card = node?.closest<HTMLElement>(
+					'article, [data-testid="quoteTweet"], [role="link"]:not(a)',
+				);
+				if (card && buttons.has(card)) {
+					dirtyElements.add(card);
+				}
+			}
 			if (refreshPending) return;
 			refreshPending = true;
 			setTimeout(scan, 75);
@@ -461,6 +485,13 @@ export default defineContentScript({
 			subtree: true,
 			attributes: true,
 			attributeFilter: ["href", "data-href", "data-testid"],
+		});
+		ctx.addEventListener(document, "visibilitychange", () => {
+			if (document.hidden) {
+				clearTimeout(pollTimer);
+				return;
+			}
+			if (queue.active) void syncQueue();
 		});
 		ctx.addEventListener(window, "focus", () => {
 			if (suppressFocusRefresh) return;

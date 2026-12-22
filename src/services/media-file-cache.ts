@@ -45,8 +45,9 @@ type CacheEntry = {
 	media: CachedMedia;
 };
 
-const MAX_CACHE_ENTRIES = 50;
+const MAX_CACHE_ENTRIES = 1_000;
 const mediaCache = new Map<string, CacheEntry>();
+const keysByUrl = new Map<string, Set<string>>();
 
 type TelegramMediaMessage = {
 	rich_message?: { blocks?: RichBlockLike[] };
@@ -59,6 +60,18 @@ type RichBlockLike = {
 	type?: string;
 	video?: { file_id?: string };
 };
+
+function removeEntry(key: string) {
+	const entry = mediaCache.get(key);
+	if (!entry) return;
+	mediaCache.delete(key);
+	const bucket = keysByUrl.get(entry.url);
+	if (!bucket) return;
+	bucket.delete(key);
+	if (bucket.size === 0) {
+		keysByUrl.delete(entry.url);
+	}
+}
 
 export function normalizeMediaCacheUrl(url: string) {
 	try {
@@ -129,12 +142,15 @@ export function getCachedMedia(
 	query: MediaCacheQuery = {},
 ): CachedMedia | null {
 	const normalizedUrl = normalizeMediaCacheUrl(url);
+	const keys = keysByUrl.get(normalizedUrl);
+	if (!keys) return null;
 	const resolved = {
 		slideshowDelay: query.slideshowDelay ?? DEFAULT_SETTINGS.slideshowDelay,
 		languages: query.languages ?? DEFAULT_SETTINGS.languages,
 	};
-	for (const [key, entry] of mediaCache) {
-		if (entry.url !== normalizedUrl || !matchesScope(entry.scope, resolved)) {
+	for (const key of keys) {
+		const entry = mediaCache.get(key);
+		if (!entry || !matchesScope(entry.scope, resolved)) {
 			continue;
 		}
 		mediaCache.delete(key);
@@ -164,11 +180,11 @@ export function setCachedMedia(
 	const key = cacheEntryKey(normalizedUrl, normalizedScope);
 
 	if (mediaCache.has(key)) {
-		mediaCache.delete(key);
+		removeEntry(key);
 	} else if (mediaCache.size >= MAX_CACHE_ENTRIES) {
 		const oldestKey = mediaCache.keys().next().value;
 		if (oldestKey) {
-			mediaCache.delete(oldestKey);
+			removeEntry(oldestKey);
 		}
 	}
 
@@ -177,6 +193,12 @@ export function setCachedMedia(
 		scope: normalizedScope,
 		media,
 	});
+	let bucket = keysByUrl.get(normalizedUrl);
+	if (!bucket) {
+		bucket = new Set();
+		keysByUrl.set(normalizedUrl, bucket);
+	}
+	bucket.add(key);
 	return normalizedUrl;
 }
 
@@ -185,13 +207,13 @@ export function deleteCachedMedia(
 	query?: MediaCacheQuery,
 ): boolean {
 	const normalizedUrl = normalizeMediaCacheUrl(url);
+	const keys = keysByUrl.get(normalizedUrl);
+	if (!keys) return false;
 	let deleted = false;
 	if (!query) {
-		for (const [key, entry] of mediaCache) {
-			if (entry.url === normalizedUrl) {
-				mediaCache.delete(key);
-				deleted = true;
-			}
+		for (const key of [...keys]) {
+			removeEntry(key);
+			deleted = true;
 		}
 		return deleted;
 	}
@@ -199,9 +221,10 @@ export function deleteCachedMedia(
 		slideshowDelay: query.slideshowDelay ?? DEFAULT_SETTINGS.slideshowDelay,
 		languages: query.languages ?? DEFAULT_SETTINGS.languages,
 	};
-	for (const [key, entry] of mediaCache) {
-		if (entry.url === normalizedUrl && matchesScope(entry.scope, resolved)) {
-			mediaCache.delete(key);
+	for (const key of [...keys]) {
+		const entry = mediaCache.get(key);
+		if (entry && matchesScope(entry.scope, resolved)) {
+			removeEntry(key);
 			deleted = true;
 		}
 	}

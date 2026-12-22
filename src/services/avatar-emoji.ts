@@ -1,3 +1,6 @@
+import { existsSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { GrammyError, InputFile } from "grammy";
 import type { InputSticker, Sticker } from "grammy/types";
 
@@ -19,12 +22,37 @@ const HYDRATE_BUDGET_MS = 4_000;
 const MAX_NEW_UPLOADS_PER_CALL = 8;
 const LAST_USED_TOUCH_INTERVAL_MS = 60 * 60 * 1000;
 const AVATAR_EMOJI_FALLBACK = "👤";
-const CIRCLE_FILTER =
-	"scale=100:100:force_original_aspect_ratio=increase:flags=lanczos,crop=100:100,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='clip((48.5-hypot(X-49.5,Y-49.5))*255,0,255)'";
+const AVATAR_SIZE = 100;
+const AVATAR_MASK_PATH = join(tmpdir(), "umm-avatar-mask-100x100.gray");
+const AVATAR_ALPHA_FILTER =
+	"[0:v]scale=100:100:force_original_aspect_ratio=increase:flags=lanczos,crop=100:100,format=rgb24[rgb];[rgb][1:v]alphamerge";
+
+const AVATAR_MASK_BYTES = (() => {
+	const bytes = new Uint8Array(AVATAR_SIZE * AVATAR_SIZE);
+	for (let y = 0; y < AVATAR_SIZE; y++) {
+		for (let x = 0; x < AVATAR_SIZE; x++) {
+			const alpha = (48.5 - Math.hypot(x - 49.5, y - 49.5)) * 255;
+			bytes[y * AVATAR_SIZE + x] = Math.round(
+				Math.min(255, Math.max(0, alpha)),
+			);
+		}
+	}
+	return bytes;
+})();
+
+function ensureAvatarMaskPath(): string {
+	if (!existsSync(AVATAR_MASK_PATH)) {
+		writeFileSync(AVATAR_MASK_PATH, AVATAR_MASK_BYTES);
+	}
+	return AVATAR_MASK_PATH;
+}
 
 type AvatarApi = Pick<
 	Bot["api"],
-	"createNewStickerSet" | "addStickerToSet" | "replaceStickerInSet" | "getStickerSet"
+	| "createNewStickerSet"
+	| "addStickerToSet"
+	| "replaceStickerInSet"
+	| "getStickerSet"
 >;
 
 export type AvatarBotInfo = {
@@ -34,7 +62,7 @@ export type AvatarBotInfo = {
 
 export type AvatarHydrateContext = {
 	api?: AvatarApi;
-	db?: Pick<Database, "avatarEmoji">;
+	db?: Database;
 	me?: AvatarBotInfo;
 };
 
@@ -53,13 +81,42 @@ type CachedEntry = {
 	touchedAt: number;
 };
 
+type AvatarEmojiRow = {
+	id: string;
+	custom_emoji_id: string;
+	sticker_file_id: string;
+	pack_name: string;
+	last_used_at: number;
+};
+
 const memoryCache = new Map<string, CachedEntry>();
 const inFlight = new Map<string, Promise<string | null>>();
+let packStickerCache = new WeakMap<AvatarApi, Map<string, Sticker[] | null>>();
 let packMutationTail: Promise<void> = Promise.resolve();
 
 export function clearAvatarEmojiMemoryCache() {
 	memoryCache.clear();
 	inFlight.clear();
+	packStickerCache = new WeakMap();
+}
+
+function getPackCache(api: AvatarApi): Map<string, Sticker[] | null> {
+	let cache = packStickerCache.get(api);
+	if (!cache) {
+		cache = new Map();
+		packStickerCache.set(api, cache);
+	}
+	return cache;
+}
+
+function rowToRecord(row: AvatarEmojiRow): AvatarEmojiRecord {
+	return {
+		_id: row.id,
+		customEmojiId: row.custom_emoji_id,
+		stickerFileId: row.sticker_file_id,
+		packName: row.pack_name,
+		lastUsedAt: new Date(row.last_used_at),
+	};
 }
 
 export function avatarCacheKey(rawUrl: string): string {
@@ -113,6 +170,7 @@ export async function renderCircularAvatarPng(
 		return null;
 	}
 	try {
+		const maskPath = ensureAvatarMaskPath();
 		const proc = Bun.spawn(
 			[
 				ffmpegPath,
@@ -121,8 +179,16 @@ export async function renderCircularAvatarPng(
 				"error",
 				"-i",
 				"pipe:0",
-				"-vf",
-				CIRCLE_FILTER,
+				"-f",
+				"rawvideo",
+				"-pix_fmt",
+				"gray",
+				"-s",
+				`${AVATAR_SIZE}x${AVATAR_SIZE}`,
+				"-i",
+				maskPath,
+				"-filter_complex",
+				AVATAR_ALPHA_FILTER,
 				"-frames:v",
 				"1",
 				"-f",
@@ -131,7 +197,7 @@ export async function renderCircularAvatarPng(
 				"png",
 				"pipe:1",
 			],
-			{ stdin: imageBytes, stdout: "pipe", stderr: "pipe" },
+			{ stdin: imageBytes, stdout: "pipe", stderr: "ignore" },
 		);
 		const timer = setTimeout(() => {
 			proc.kill();
@@ -239,21 +305,48 @@ function findAddedSticker(
 async function getExistingStickers(
 	api: AvatarApi,
 	packName: string,
+	refresh = false,
 ): Promise<Sticker[] | null> {
+	const cache = getPackCache(api);
+	if (!refresh && cache.has(packName)) {
+		return cache.get(packName) ?? null;
+	}
 	try {
 		const set = await api.getStickerSet(packName);
+		cache.set(packName, set.stickers);
 		return set.stickers;
 	} catch (error) {
 		if (isTelegramError(error, /STICKERSET_INVALID/i)) {
+			cache.set(packName, null);
 			return null;
 		}
 		throw error;
 	}
 }
 
+function upsertAvatarRecord(db: Database, record: AvatarEmojiRecord) {
+	db.sqlite
+		.query(
+			`INSERT INTO avatar_emojis (id, custom_emoji_id, sticker_file_id, pack_name, last_used_at)
+			 VALUES (?, ?, ?, ?, ?)
+			 ON CONFLICT(id) DO UPDATE SET
+			   custom_emoji_id = excluded.custom_emoji_id,
+			   sticker_file_id = excluded.sticker_file_id,
+			   pack_name = excluded.pack_name,
+			   last_used_at = excluded.last_used_at`,
+		)
+		.run(
+			record._id,
+			record.customEmojiId,
+			record.stickerFileId,
+			record.packName,
+			record.lastUsedAt.getTime(),
+		);
+}
+
 async function uploadToPackPool(
 	api: AvatarApi,
-	collection: Database["avatarEmoji"],
+	db: Database,
 	ownerId: number,
 	botUsername: string,
 	cacheKey: string,
@@ -261,15 +354,33 @@ async function uploadToPackPool(
 	maxPacks: number,
 	maxStickersPerPack: number,
 ): Promise<AvatarEmojiRecord | null> {
-	const existingRecord = await collection.findOne({ _id: cacheKey });
-	if (existingRecord) {
-		return existingRecord;
+	const existingRow = db.sqlite
+		.query<AvatarEmojiRow, [string]>(
+			`SELECT id, custom_emoji_id, sticker_file_id, pack_name, last_used_at
+			 FROM avatar_emojis
+			 WHERE id = ?`,
+		)
+		.get(cacheKey);
+	if (existingRow) {
+		return rowToRecord(existingRow);
 	}
 
+	const packCache = getPackCache(api);
 	for (let packIndex = 1; packIndex <= maxPacks; packIndex++) {
 		const packName = avatarPackName(packIndex, botUsername);
-		const dbCount = await collection.countDocuments({ packName });
-		if (dbCount >= maxStickersPerPack) continue;
+		const cachedStickers = packCache.get(packName);
+		if (cachedStickers && cachedStickers.length >= maxStickersPerPack) {
+			continue;
+		}
+
+		if (!packCache.has(packName)) {
+			const countRow = db.sqlite
+				.query<{ count: number }, [string]>(
+					"SELECT COUNT(*) AS count FROM avatar_emojis WHERE pack_name = ?",
+				)
+				.get(packName);
+			if ((countRow?.count ?? 0) >= maxStickersPerPack) continue;
+		}
 
 		const before = await getExistingStickers(api, packName);
 		if (before === null) {
@@ -281,6 +392,7 @@ async function uploadToPackPool(
 				{ sticker_type: "custom_emoji" },
 			);
 			const after = (await api.getStickerSet(packName)).stickers;
+			packCache.set(packName, after);
 			const created = after[0];
 			if (!created?.custom_emoji_id) return null;
 			const record: AvatarEmojiRecord = {
@@ -290,7 +402,7 @@ async function uploadToPackPool(
 				packName,
 				lastUsedAt: new Date(),
 			};
-			await collection.replaceOne({ _id: cacheKey }, record, { upsert: true });
+			upsertAvatarRecord(db, record);
 			return record;
 		}
 
@@ -299,10 +411,15 @@ async function uploadToPackPool(
 		try {
 			await api.addStickerToSet(ownerId, packName, inputStickerFor(pngBytes));
 		} catch (error) {
-			if (isTelegramError(error, /STICKERS_TOO_MUCH/i)) continue;
+			if (isTelegramError(error, /STICKERS_TOO_MUCH/i)) {
+				await getExistingStickers(api, packName, true);
+				continue;
+			}
+			packCache.delete(packName);
 			throw error;
 		}
 		const after = (await api.getStickerSet(packName)).stickers;
+		packCache.set(packName, after);
 		const added = findAddedSticker(before, after);
 		if (!added?.custom_emoji_id) return null;
 		const record: AvatarEmojiRecord = {
@@ -312,35 +429,54 @@ async function uploadToPackPool(
 			packName,
 			lastUsedAt: new Date(),
 		};
-		await collection.replaceOne({ _id: cacheKey }, record, { upsert: true });
+		upsertAvatarRecord(db, record);
 		return record;
 	}
 
 	const packNames = Array.from({ length: maxPacks }, (_, index) =>
 		avatarPackName(index + 1, botUsername),
 	);
-	const evict = await collection.findOne(
-		{ packName: { $in: packNames } },
-		{ sort: { lastUsedAt: 1 } },
-	);
+	const placeholders = packNames.map(() => "?").join(", ");
+	const evictRow = db.sqlite
+		.query<AvatarEmojiRow, string[]>(
+			`SELECT id, custom_emoji_id, sticker_file_id, pack_name, last_used_at
+			 FROM avatar_emojis
+			 WHERE pack_name IN (${placeholders})
+			 ORDER BY last_used_at ASC
+			 LIMIT 1`,
+		)
+		.get(...packNames);
+	const evict = evictRow ? rowToRecord(evictRow) : null;
 	const targetPack = evict?.packName ?? packNames[0];
-	const before = await getExistingStickers(api, targetPack);
+	let before = await getExistingStickers(api, targetPack);
 	if (!before) return null;
 
-	const oldIndex = evict
+	let oldIndex = evict
 		? before.findIndex((item) => item.file_id === evict.stickerFileId)
 		: -1;
+	if (evict && oldIndex < 0) {
+		const refreshed = await getExistingStickers(api, targetPack, true);
+		if (!refreshed) return null;
+		before = refreshed;
+		oldIndex = before.findIndex((item) => item.file_id === evict.stickerFileId);
+	}
 	const targetSticker =
 		oldIndex >= 0 ? before[oldIndex] : (before[0] ?? undefined);
 	if (!targetSticker) return null;
 
-	await api.replaceStickerInSet(
-		ownerId,
-		targetPack,
-		targetSticker.file_id,
-		inputStickerFor(pngBytes),
-	);
+	try {
+		await api.replaceStickerInSet(
+			ownerId,
+			targetPack,
+			targetSticker.file_id,
+			inputStickerFor(pngBytes),
+		);
+	} catch (error) {
+		packCache.delete(targetPack);
+		throw error;
+	}
 	const after = (await api.getStickerSet(targetPack)).stickers;
+	packCache.set(targetPack, after);
 	const replaced = findAddedSticker(
 		before,
 		after,
@@ -348,12 +484,6 @@ async function uploadToPackPool(
 	);
 	if (!replaced?.custom_emoji_id) return null;
 
-	if (evict) {
-		await collection.deleteOne({ _id: evict._id });
-		memoryCache.delete(evict._id);
-	} else {
-		await collection.deleteMany({ stickerFileId: targetSticker.file_id });
-	}
 	const record: AvatarEmojiRecord = {
 		_id: cacheKey,
 		customEmojiId: replaced.custom_emoji_id,
@@ -361,7 +491,19 @@ async function uploadToPackPool(
 		packName: targetPack,
 		lastUsedAt: new Date(),
 	};
-	await collection.replaceOne({ _id: cacheKey }, record, { upsert: true });
+	db.sqlite.transaction(() => {
+		if (evict) {
+			db.sqlite.query("DELETE FROM avatar_emojis WHERE id = ?").run(evict._id);
+		} else {
+			db.sqlite
+				.query("DELETE FROM avatar_emojis WHERE sticker_file_id = ?")
+				.run(targetSticker.file_id);
+		}
+		upsertAvatarRecord(db, record);
+	})();
+	if (evict) {
+		memoryCache.delete(evict._id);
+	}
 	return record;
 }
 
@@ -456,8 +598,8 @@ export async function hydrateAuthorAvatars<T>(
 	const ownerId = resolveOwnerId(options.ownerId);
 	const botUsername = avatarPackBotUsername(ctx.me);
 	const api = ctx.api;
-	const collection = ctx.db?.avatarEmoji;
-	if (!ownerId || !botUsername || !api || !collection) {
+	const db = ctx.db;
+	if (!ownerId || !botUsername || !api || !db) {
 		return posts;
 	}
 
@@ -474,6 +616,8 @@ export async function hydrateAuthorAvatars<T>(
 	for (const req of requests) {
 		const cached = memoryCache.get(req.key);
 		if (cached) {
+			memoryCache.delete(req.key);
+			memoryCache.set(req.key, cached);
 			resolved.set(req.key, cached.customEmojiId);
 			if (now - cached.touchedAt > LAST_USED_TOUCH_INTERVAL_MS) {
 				cached.touchedAt = now;
@@ -487,16 +631,21 @@ export async function hydrateAuthorAvatars<T>(
 	const toUpload: Array<{ key: string; url: string }> = [];
 	if (missingFromMemory.length > 0) {
 		try {
-			const dbRecords = await collection
-				.find({ _id: { $in: missingFromMemory.map((item) => item.key) } })
-				.toArray();
-			const byKey = new Map(dbRecords.map((record) => [record._id, record]));
+			const placeholders = missingFromMemory.map(() => "?").join(", ");
+			const rows = db.sqlite
+				.query<AvatarEmojiRow, string[]>(
+					`SELECT id, custom_emoji_id, sticker_file_id, pack_name, last_used_at
+					 FROM avatar_emojis
+					 WHERE id IN (${placeholders})`,
+				)
+				.all(...missingFromMemory.map((item) => item.key));
+			const byKey = new Map(rows.map((row) => [row.id, row]));
 			for (const req of missingFromMemory) {
-				const record = byKey.get(req.key);
-				if (record) {
-					resolved.set(req.key, record.customEmojiId);
-					setMemoryCache(req.key, record.customEmojiId, now);
-					if (now - record.lastUsedAt.getTime() > LAST_USED_TOUCH_INTERVAL_MS) {
+				const row = byKey.get(req.key);
+				if (row) {
+					resolved.set(req.key, row.custom_emoji_id);
+					setMemoryCache(req.key, row.custom_emoji_id, now);
+					if (now - row.last_used_at > LAST_USED_TOUCH_INTERVAL_MS) {
 						keysToTouch.push(req.key);
 					}
 				} else {
@@ -509,16 +658,18 @@ export async function hydrateAuthorAvatars<T>(
 	}
 
 	if (keysToTouch.length > 0) {
-		void collection
-			.updateMany(
-				{ _id: { $in: keysToTouch } },
-				{ $set: { lastUsedAt: new Date(now) } },
-			)
-			.catch((error) => {
-				console.warn("[AvatarEmoji] Failed to touch avatar timestamps", {
-					error,
-				});
+		try {
+			const placeholders = keysToTouch.map(() => "?").join(", ");
+			db.sqlite
+				.query(
+					`UPDATE avatar_emojis SET last_used_at = ? WHERE id IN (${placeholders})`,
+				)
+				.run(now, ...keysToTouch);
+		} catch (error) {
+			console.warn("[AvatarEmoji] Failed to touch avatar timestamps", {
+				error,
 			});
+		}
 	}
 
 	const maxNewUploads = options.maxNewUploads ?? MAX_NEW_UPLOADS_PER_CALL;
@@ -542,7 +693,7 @@ export async function hydrateAuthorAvatars<T>(
 						const record = await enqueuePackMutation(() =>
 							uploadToPackPool(
 								api,
-								collection,
+								db,
 								ownerId,
 								botUsername,
 								key,

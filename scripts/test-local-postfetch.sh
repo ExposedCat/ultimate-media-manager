@@ -16,5 +16,5 @@ cleanup() {
 trap cleanup EXIT
 mv "$target" "$backup/core"
 ln -s "$postfetch_pkg" "$target"
-TOKEN=123:test DB_CONNECTION_STRING=mongodb://127.0.0.1:27017 CACHE_CHAT_ID=0 \
+TOKEN=123:test SQLITE_PATH=:memory: CACHE_CHAT_ID=0 \
 	bun test

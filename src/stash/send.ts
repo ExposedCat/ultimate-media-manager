@@ -41,6 +41,7 @@ type PostNode = {
 };
 
 const MAX_COMMENT_DEPTH = 4;
+const RESOLVE_CONCURRENCY = 4;
 
 export class UnconfirmedDelivery extends Error {}
 
@@ -370,18 +371,40 @@ export async function sendSelection(
 	request: ShareRequest,
 ) {
 	for (const useCache of [true, false]) {
+		const captionEnabled = responseCaptionEnabled(ctx, "twitter");
+		const customEmoji = ctx.chat?.type !== "channel";
+		const resolvedItems = new Array<
+			NonNullable<Awaited<ReturnType<typeof resolveLinkMedia>>>
+		>(request.posts.length);
+		let nextIndex = 0;
+		const worker = async () => {
+			while (nextIndex < request.posts.length) {
+				const index = nextIndex++;
+				const post = request.posts[index];
+				const resolved = await resolveLinkMedia(
+					ctx,
+					post.url,
+					useCache,
+					useCache ? post.media : undefined,
+					post.hasVideo,
+				);
+				if (!resolved)
+					throw new Error("Could not resolve the selected X post");
+				resolvedItems[index] = resolved;
+			}
+		};
+		await Promise.all(
+			Array.from(
+				{ length: Math.min(RESOLVE_CONCURRENCY, request.posts.length) },
+				worker,
+			),
+		);
 		const posts: Selected[] = [];
 		const cached: string[] = [];
 		let browserAttachments = false;
-		for (const post of request.posts) {
-			const resolved = await resolveLinkMedia(
-				ctx,
-				post.url,
-				useCache,
-				useCache ? post.media : undefined,
-				post.hasVideo,
-			);
-			if (!resolved) throw new Error("Could not resolve the selected X post");
+		for (let index = 0; index < request.posts.length; index++) {
+			const post = request.posts[index];
+			const resolved = resolvedItems[index];
 			if (resolved.cached) cached.push(post.url);
 			browserAttachments ||= resolved.media.some((item) =>
 				item.media.startsWith("https://"),
@@ -391,8 +414,8 @@ export async function sendSelection(
 				data: {
 					sourceType: "twitter",
 					baseHtml: "",
-					captionEnabled: responseCaptionEnabled(ctx, "twitter"),
-					customEmoji: ctx.chat?.type !== "channel",
+					captionEnabled,
+					customEmoji,
 					metadata: resolved.metadata,
 					media: [...resolved.media],
 				},
@@ -431,14 +454,16 @@ export async function sendSelection(
 			last.baseHtml = credit;
 			last.baseHtmlWithoutComments = credit;
 		}
-		const hydrated = await hydrateAuthorAvatars(
-			ctx,
-			roots.map((post) => post.data),
-		);
-		const notice = await reserveDeveloperNotice({
-			...ctx,
-			from: ctx.from,
-		});
+		const [hydrated, notice] = await Promise.all([
+			hydrateAuthorAvatars(
+				ctx,
+				roots.map((post) => post.data),
+			),
+			reserveDeveloperNotice({
+				...ctx,
+				from: ctx.from,
+			}),
+		]);
 		try {
 			await sendLinkPosts(
 				hydrated,

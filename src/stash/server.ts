@@ -1,5 +1,4 @@
 import type { I18n } from "@grammyjs/i18n";
-import type { Db } from "mongodb";
 import type { Database } from "../types/database.ts";
 import type { Bot } from "../types/telegram.ts";
 import { StashAuth } from "./auth.ts";
@@ -94,7 +93,6 @@ async function downloadExtension(
 
 export async function createStashHandler(
 	database: Database,
-	mongo: Db,
 	bot: Bot,
 	i18n: I18n,
 ) {
@@ -104,9 +102,9 @@ export async function createStashHandler(
 	const id =
 		Bun.env.STASH_TELEGRAM_CLIENT_ID?.trim() || String(bot.botInfo.id);
 	const secret = Bun.env.STASH_TELEGRAM_CLIENT_SECRET?.trim();
-	const auth = new StashAuth(mongo, origin, id, secret);
+	const auth = new StashAuth(database, origin, id, secret);
 	const chats = new StashChats(database, bot, Number(Bun.env.CACHE_CHAT_ID));
-	const shares = new StashShares(mongo, chats, bot, i18n, database);
+	const shares = new StashShares(database, chats, bot, i18n);
 	await Promise.all([auth.init(), shares.init()]);
 
 	return async (request: Request): Promise<Response> => {

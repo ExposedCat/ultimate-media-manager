@@ -11,9 +11,7 @@
 		"check": "bun check",
 		"test": "bun test",
 		"test:postfetch": "bash scripts/test-local-postfetch.sh",
-		"verify": "bun check",
-		"migrate:add-chat-settings": "bun run src/migrations/add-chat-settings.ts",
-		"migrate:add-caption-settings": "bun run src/migrations/add-caption-settings.ts"
+		"verify": "bun check"
 	},
 	"dependencies": {
 		"@grammyjs/auto-retry": "2.0.2",
@@ -24,8 +22,7 @@
 		"@postfetch/core": "^0.17.2",
 		"grammy": "1.46.0",
 		"jose": "6.2.19",
-		"marked": "18.1.0",
-		"mongodb": "4.17.2"
+		"marked": "18.1.0"
 	},
 	"devDependencies": {
 		"@types/bun": "latest"

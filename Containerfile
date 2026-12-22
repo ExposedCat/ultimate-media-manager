@@ -17,8 +17,7 @@ FROM docker.io/oven/bun:1.4.5-alpine AS deps
 WORKDIR /app
 
 COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile --production \
-	&& bun -e 'import { MongoClient } from "mongodb"; if (typeof MongoClient !== "function") throw new Error("MongoDB import failed")'
+RUN bun install --frozen-lockfile --production
 
 FROM docker.io/oven/bun:1.4.5-alpine
 
@@ -26,7 +25,9 @@ WORKDIR /app
 
 USER root
 
-RUN apk add --no-cache ffmpeg
+RUN apk add --no-cache ffmpeg \
+	&& mkdir -p /data \
+	&& chown bun:bun /data
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json bun.lock tsconfig.json ./

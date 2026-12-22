@@ -13,7 +13,7 @@ function optionalEnv(name: string) {
 
 export const APP_ENV = {
 	TOKEN: requireEnv("TOKEN"),
-	DB_CONNECTION_STRING: requireEnv("DB_CONNECTION_STRING"),
+	SQLITE_PATH: optionalEnv("SQLITE_PATH") ?? "data/ummr.sqlite",
 	CACHE_CHAT_ID: requireEnv("CACHE_CHAT_ID"),
 	ADMIN_ID: optionalEnv("ADMIN_ID"),
 	WARP_PROXY: optionalEnv("WARP_PROXY"),

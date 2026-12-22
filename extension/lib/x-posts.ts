@@ -91,12 +91,18 @@ function legacyPermalink(element: HTMLElement, heading: HTMLElement) {
 	);
 }
 
-function legacyTargets() {
+function legacyTargets(reuse?: ReadonlyMap<HTMLElement, XPostTarget>) {
 	const targets: XPostTarget[] = [];
 	const parents = new Map<HTMLElement, XPost>();
 	for (const heading of document.querySelectorAll<HTMLElement>(LEGACY_CARD)) {
 		const element = legacyCard(heading);
 		if (!element || parents.has(element)) continue;
+		const cached = reuse?.get(element);
+		if (cached) {
+			parents.set(element, cached);
+			targets.push(cached);
+			continue;
+		}
 		const quote =
 			!element.matches("article") ||
 			Boolean(element.parentElement?.closest("article"));
@@ -127,12 +133,19 @@ function legacyTargets() {
 	return targets;
 }
 
-export function xPostTargets(): XPostTarget[] {
-	const targets = legacyTargets();
+export function xPostTargets(
+	reuse?: ReadonlyMap<HTMLElement, XPostTarget>,
+): XPostTarget[] {
+	const targets = legacyTargets(reuse);
 	const legacyElements = new Set(targets.map(({ element }) => element));
 	for (const element of document.querySelectorAll<HTMLElement>("article")) {
 		if (element.matches('[data-testid="tweet"]') || legacyElements.has(element))
 			continue;
+		const cached = reuse?.get(element);
+		if (cached) {
+			targets.push(cached);
+			continue;
+		}
 		const frame = element.parentElement?.closest(STATUS_FRAME);
 		const quote =
 			frame?.matches('[data-slot="embedded-tweet-frame"]') ||

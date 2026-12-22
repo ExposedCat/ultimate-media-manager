@@ -230,14 +230,33 @@ async function runFfmpeg(
 	return { exitCode, stderr };
 }
 
-export async function addSlideshowCounter(
+export type SlideshowCounterVideo = {
+	data: Uint8Array;
+	thumbnail: Uint8Array;
+	width: number;
+	height: number;
+	duration: number;
+};
+
+function validThumbnail(bytes: Uint8Array): boolean {
+	return (
+		bytes.length >= 4 &&
+		bytes.length < 200_000 &&
+		bytes[0] === 0xff &&
+		bytes[1] === 0xd8 &&
+		bytes[bytes.length - 2] === 0xff &&
+		bytes[bytes.length - 1] === 0xd9
+	);
+}
+
+export async function addSlideshowCounterVideo(
 	video: Blob,
 	options: {
 		slideCount: number;
 		delaySeconds?: number;
 		ffmpegPath?: string;
 	},
-): Promise<Blob> {
+): Promise<SlideshowCounterVideo> {
 	if (!Number.isInteger(options.slideCount) || options.slideCount < 1) {
 		throw new Error("slideCount must be a positive integer");
 	}
@@ -247,6 +266,7 @@ export async function addSlideshowCounter(
 		const inputPath = join(directory, "input.mp4");
 		const assPath = join(directory, "counter.ass");
 		const outputPath = join(directory, "output.mp4");
+		const thumbnailPath = join(directory, "thumbnail.jpg");
 
 		await Bun.write(inputPath, await video.arrayBuffer());
 
@@ -270,7 +290,8 @@ export async function addSlideshowCounter(
 		});
 		await Bun.write(assPath, ass);
 
-		const filter = `ass=filename='${escapeFilterPath(assPath)}':fontsdir='${escapeFilterPath(FONTS_DIR)}'`;
+		const assFilter = `ass=filename='${escapeFilterPath(assPath)}':fontsdir='${escapeFilterPath(FONTS_DIR)}'`;
+		const filterComplex = `[0:v:0]${assFilter},split=2[vmain][vthumb];[vthumb]scale=320:320:force_original_aspect_ratio=decrease[thumb]`;
 		const encoded = await runFfmpeg(ffmpegPath, [
 			"-nostdin",
 			"-hide_banner",
@@ -279,10 +300,10 @@ export async function addSlideshowCounter(
 			"-y",
 			"-i",
 			inputPath,
-			"-vf",
-			filter,
+			"-filter_complex",
+			filterComplex,
 			"-map",
-			"0:v:0",
+			"[vmain]",
 			"-map",
 			"0:a?",
 			"-c:v",
@@ -297,18 +318,59 @@ export async function addSlideshowCounter(
 			"copy",
 			"-movflags",
 			"+faststart",
+			"-avoid_negative_ts",
+			"make_zero",
+			"-use_editlist",
+			"0",
 			outputPath,
+			"-map",
+			"[thumb]",
+			"-frames:v",
+			"1",
+			"-c:v",
+			"mjpeg",
+			"-q:v",
+			"5",
+			thumbnailPath,
 		]);
 		if (encoded.exitCode !== 0) {
 			throw new Error(`Slideshow counter overlay failed: ${encoded.stderr}`);
 		}
 
-		const bytes = new Uint8Array(await Bun.file(outputPath).arrayBuffer());
+		const [bytes, thumbnail] = await Promise.all([
+			Bun.file(outputPath)
+				.arrayBuffer()
+				.then((buf) => new Uint8Array(buf)),
+			Bun.file(thumbnailPath)
+				.arrayBuffer()
+				.then((buf) => new Uint8Array(buf)),
+		]);
 		if (bytes.length === 0) {
 			throw new Error("Slideshow counter overlay produced an empty file");
 		}
-		return new Blob([bytes], { type: "video/mp4" });
+		if (!validThumbnail(thumbnail)) {
+			throw new Error("Slideshow counter thumbnail extraction failed");
+		}
+		return {
+			data: bytes,
+			thumbnail,
+			width: info.width,
+			height: info.height,
+			duration: Math.ceil(info.duration),
+		};
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
+}
+
+export async function addSlideshowCounter(
+	video: Blob,
+	options: {
+		slideCount: number;
+		delaySeconds?: number;
+		ffmpegPath?: string;
+	},
+): Promise<Blob> {
+	const result = await addSlideshowCounterVideo(video, options);
+	return new Blob([result.data.slice().buffer], { type: "video/mp4" });
 }

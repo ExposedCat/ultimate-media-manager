@@ -38,6 +38,15 @@ export default defineBackground(() => {
 			result: Promise<ExtensionResponse<unknown>>;
 		}
 	>();
+	const queues = new Map<
+		string,
+		{
+			token: string;
+			expiresAt: number;
+			result: Promise<ExtensionResponse<unknown>>;
+		}
+	>();
+	const QUEUE_COALESCE_MS = 750;
 
 	async function handle(
 		request: ExtensionRequest,
@@ -55,6 +64,7 @@ export default defineBackground(() => {
 		const store = cookie?.storeId ?? storeId ?? "";
 		if (!cookie) {
 			chats.delete(store);
+			queues.delete(store);
 			return {
 				ok: false,
 				status: 401,
@@ -92,13 +102,36 @@ export default defineBackground(() => {
 				}
 			}
 			case "share":
+				queues.delete(store);
 				path = "/api/shares";
 				body = JSON.stringify(request.payload);
 				break;
-			case "queue":
-				path = "/api/shares";
-				break;
+			case "queue": {
+				const now = Date.now();
+				const cached = queues.get(store);
+				if (cached?.token === cookie.value && now < cached.expiresAt) {
+					return cached.result;
+				}
+				const result = api("/api/shares", cookie.value);
+				const entry = {
+					token: cookie.value,
+					expiresAt: now + QUEUE_COALESCE_MS,
+					result,
+				};
+				queues.set(store, entry);
+				try {
+					const response = await result;
+					if (!response.ok && queues.get(store) === entry) {
+						queues.delete(store);
+					}
+					return response;
+				} catch (error) {
+					if (queues.get(store) === entry) queues.delete(store);
+					throw error;
+				}
+			}
 			case "dismiss":
+				queues.delete(store);
 				path = `/api/shares/${encodeURIComponent(request.payload.id)}/dismiss`;
 				body = "{}";
 				break;
