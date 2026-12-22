@@ -182,3 +182,43 @@ test("matches Threads posts, shortlinks, and share links while rejecting profile
 		}
 	}
 });
+
+test("matches Bluesky, Twitch, Coub, Vimeo, Streamable, RedGifs, and Imgur URLs with strict host bounds", () => {
+	const valid: Array<[string, string]> = [
+		["https://bsky.app/profile/bsky.app/post/3k2abc", "bluesky"],
+		["bsky.app/profile/did:plc:abc123/post/3k2abc", "bluesky"],
+		["https://clips.twitch.tv/ObliviousObservantDunlinRalpherZ", "twitch"],
+		["https://www.twitch.tv/shroud/clip/ObliviousObservantDunlinRalpherZ?filter=clips", "twitch"],
+		["https://coub.com/view/abc123", "coub"],
+		["https://coub.com/embed/abc123", "coub"],
+		["https://vimeo.com/76979871", "vimeo"],
+		["https://vimeo.com/76979871/abcdef1234", "vimeo"],
+		["https://player.vimeo.com/video/76979871?h=abcdef1234", "vimeo"],
+		["https://streamable.com/moo", "streamable"],
+		["https://streamable.com/e/moo", "streamable"],
+		["https://www.redgifs.com/watch/coolclip", "redgifs"],
+		["https://redgifs.com/ifr/coolclip", "redgifs"],
+		["https://imgur.com/gallery/Ui84tSw", "imgur"],
+		["https://imgur.com/a/xyz99", "imgur"],
+		["https://imgur.com/abc1234", "imgur"],
+		["https://i.imgur.com/abc123.gifv", "imgur"],
+	];
+	const invalid = [
+		"https://notbsky.app/profile/bsky.app/post/3k2abc",
+		"https://example.com/bsky.app/profile/bsky.app/post/3k2abc",
+		"https://www.twitch.tv/shroud",
+		"https://coub.com/hot",
+		"https://vimeo.com/channels",
+		"https://imgur.com/about",
+		"https://imgur.com/upload",
+		"https://notimgur.com/gallery/Ui84tSw",
+	];
+	for (const matcher of [matchInput, matchDownloadCommandInput]) {
+		for (const [url, expected] of valid) {
+			expect(matcher(url).type).toEqual(expected as never);
+		}
+		for (const url of invalid) {
+			expect(matcher(url).type).toEqual(null);
+		}
+	}
+});

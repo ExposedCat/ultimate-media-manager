@@ -7,9 +7,14 @@ import type {
 import { escapeHtml } from "../helpers/html.ts";
 import { renderMarkdown } from "../helpers/markdown.ts";
 import { truncateText as truncate } from "../helpers/text.ts";
-import type { PostCaptionMeta } from "./caption.ts";
+import type { PostCaptionMeta, PostPollMeta } from "./caption.ts";
 import { commentSections } from "./comment-sections.ts";
-import type { SourceType } from "./sources.ts";
+import {
+	type MicroblogSourceType,
+	type SourceType,
+	isMicroblogSource,
+	supportsComments,
+} from "./sources.ts";
 
 export type RichMediaKind = "image" | "video" | "audio";
 export type RichMediaItem<T = string | InputFile> = {
@@ -39,16 +44,23 @@ const REDDIT_EMOJI = '<tg-emoji emoji-id="5343641195484560502">👽</tg-emoji>';
 const UPVOTE_EMOJI = '<tg-emoji emoji-id="5875078273775439450">🔼</tg-emoji>';
 const COMMENT_EMOJI = '<tg-emoji emoji-id="5994297722574737553">💬</tg-emoji>';
 export const PLATFORM_EMOJI: Record<SourceType, string> = {
+	bluesky: "🦋",
+	coub: "🔁",
 	facebook: '<tg-emoji emoji-id="5454340696183943190">📘</tg-emoji>',
+	imgur: "🖼",
 	instagram: '<tg-emoji emoji-id="5454400924510334242">📸</tg-emoji>',
 	linkedin: '<tg-emoji emoji-id="5454158271743012602">💼</tg-emoji>',
 	pinterest: '<tg-emoji emoji-id="5467420297529401124">📌</tg-emoji>',
 	reddit: REDDIT_EMOJI,
+	redgifs: "🎞",
 	soundcloud: '<tg-emoji emoji-id="5454046508104035795">☁️</tg-emoji>',
 	spotify: '<tg-emoji emoji-id="5431766850587347346">🎵</tg-emoji>',
+	streamable: "📹",
 	threads: '<tg-emoji emoji-id="5273863760929372027">🧵</tg-emoji>',
 	tiktok: '<tg-emoji emoji-id="5454351124364542651">🎵</tg-emoji>',
+	twitch: "🎮",
 	twitter: '<tg-emoji emoji-id="5334651953488080684">🐦</tg-emoji>',
+	vimeo: "🎬",
 	youtube: '<tg-emoji emoji-id="5454010052421626926">▶️</tg-emoji>',
 	youtubeVideo: '<tg-emoji emoji-id="5454010052421626926">▶️</tg-emoji>',
 	youtubeMusic: '<tg-emoji emoji-id="5404657863123550178">🎵</tg-emoji>',
@@ -97,15 +109,11 @@ function buildRichHtml(data: RichMessageData, mediaTags: string[]) {
 		data;
 	const customEmoji = data.customEmoji ?? true;
 	const senderCredit = buildSenderCredit(sourceType, baseHtml, customEmoji);
-	if (
-		sourceType === "twitter" ||
-		sourceType === "threads" ||
-		(sourceType === "reddit" && metadata?.comments?.length)
-	) {
-		const isMicroblog = sourceType === "twitter" || sourceType === "threads";
+	const isMicroblog = isMicroblogSource(sourceType);
+	if (isMicroblog || (supportsComments(sourceType) && metadata?.comments?.length)) {
 		const postMediaCount = mediaTags.length - commentMediaCount(data);
 		const postMedia = mediaTags.slice(0, postMediaCount);
-		const content = joinBlocks(
+		const postContent =
 			metadata && (captionEnabled || isMicroblog)
 				? isMicroblog
 					? buildTwitterHtml(
@@ -116,14 +124,25 @@ function buildRichHtml(data: RichMessageData, mediaTags: string[]) {
 							customEmoji,
 							mediaCaptionHtml,
 						)
-					: buildRedditHtml(
-							metadata,
-							postMedia,
-							"",
-							customEmoji,
-							mediaCaptionHtml,
-						)
-				: buildPostMedia(postMedia, metadata?.linkPreviewCount, mediaCaptionHtml),
+					: sourceType === "reddit"
+						? buildRedditHtml(
+								metadata,
+								postMedia,
+								"",
+								customEmoji,
+								mediaCaptionHtml,
+							)
+						: joinBlocks(
+								buildPostMedia(
+									postMedia,
+									metadata.linkPreviewCount,
+									mediaCaptionHtml,
+								),
+								metadataQuote(metadata, sourceType, ""),
+							)
+				: buildPostMedia(postMedia, metadata?.linkPreviewCount, mediaCaptionHtml);
+		const content = joinBlocks(
+			postContent,
 			buildComments(
 				metadata?.comments ?? [],
 				mediaTags.slice(postMediaCount),
@@ -235,7 +254,7 @@ function buildTwitterHtml(
 	meta: PostCaptionMeta,
 	mediaTags: string[],
 	captionEnabled = true,
-	platform: "twitter" | "threads" = "twitter",
+	platform: MicroblogSourceType = "twitter",
 	customEmoji = true,
 	mediaCaptionHtml = "",
 ) {
@@ -267,7 +286,7 @@ function buildTwitterPost(
 	quoted = true,
 	unlimitedText = false,
 	captionEnabled = true,
-	platform: "twitter" | "threads" = "twitter",
+	platform: MicroblogSourceType = "twitter",
 	customEmoji = true,
 	mediaCaptionHtml = "",
 ): { html: string; next: number } {
@@ -360,12 +379,22 @@ function buildTwitterPost(
 		date && !Number.isNaN(date.getTime()) ? POST_DATE.format(date) : "";
 	const header = [author, dateLabel].filter(Boolean).join(" · ");
 	const heading = [header, textHtml].filter(Boolean).join("<br>");
+	const pollHtml =
+		captionEnabled && meta.poll?.choices?.length
+			? buildPollHtml(meta.poll, quoted)
+			: "";
+	const communityNoteHtml =
+		captionEnabled && meta.communityNote
+			? buildCommunityNoteHtml(meta.communityNote, quoted)
+			: "";
 	const bodyBlocks = [
 		parentHtml,
 		captionEnabled && heading ? paragraph(heading) : "",
 		ownMedia,
+		pollHtml,
 		quotedHtml,
 		previewHtml,
+		communityNoteHtml,
 		commentsHtml,
 	].filter(Boolean);
 	const fallbackFooter =
@@ -391,9 +420,35 @@ function buildTwitterPost(
 	};
 }
 
+function buildPollHtml(poll: PostPollMeta, inline: boolean): string {
+	const maxPct = Math.max(...poll.choices.map((c) => c.percentage));
+	const lines = poll.choices.map((choice) => {
+		const label = escapeHtml(choice.label);
+		const pct = `${choice.percentage}%`;
+		const winner = poll.ended && choice.percentage === maxPct && maxPct > 0;
+		return winner ? `<b>• ${label} — ${pct}</b>` : `• ${label} — ${pct}`;
+	});
+	const title = poll.ended ? "Final results" : "Poll";
+	const meta = [
+		`📊 <b>${title}</b>`,
+		poll.totalVotes > 0 ? `${formatCount(poll.totalVotes)} votes` : "",
+	]
+		.filter(Boolean)
+		.join(" · ");
+	const body = [meta, ...lines].join("<br>");
+	return inline ? paragraph(body) : `<blockquote>${body}</blockquote>`;
+}
+
+function buildCommunityNoteHtml(note: string, inline: boolean): string {
+	const trimmed = note.trim();
+	if (!trimmed) return "";
+	const body = `<b>📝 Readers added context</b><br>${renderPostText(trimmed)}`;
+	return inline ? paragraph(body) : `<blockquote>${body}</blockquote>`;
+}
+
 function twitterAuthor(
 	meta: PostCaptionMeta,
-	platform: "twitter" | "threads" = "twitter",
+	platform: MicroblogSourceType = "twitter",
 	customEmoji = true,
 ) {
 	const name = meta.authorName?.trim();
@@ -406,7 +461,9 @@ function twitterAuthor(
 	const profileUrl =
 		platform === "threads"
 			? `https://www.threads.com/@${encodeURIComponent(handle ?? "")}`
-			: `https://x.com/${encodeURIComponent(handle ?? "")}`;
+			: platform === "bluesky"
+				? `https://bsky.app/profile/${encodeURIComponent(handle ?? "")}`
+				: `https://x.com/${encodeURIComponent(handle ?? "")}`;
 	const author = handle ? `<a href="${profileUrl}">${nameHtml}</a>` : nameHtml;
 	if (!customEmoji) {
 		return author;
@@ -451,9 +508,9 @@ function twitterTreeText(meta: PostCaptionMeta, includeComments = false): string
 
 function commentSectionInfo(
 	comment: PostCaptionMeta,
-	platform: "twitter" | "threads" | "reddit" = "twitter",
+	platform: SourceType = "twitter",
 ) {
-	if (platform === "reddit") return comment;
+	if (!isMicroblogSource(platform)) return comment;
 	return {
 		text: twitterTreeText(comment, true),
 		mediaCount: twitterMediaCount(comment, true),
@@ -585,20 +642,15 @@ function formatCount(value: number) {
 
 function commentItemMediaCount(
 	comment: PostCaptionMeta,
-	platform: "twitter" | "threads" | "reddit",
+	platform: SourceType,
 ): number {
-	return platform === "reddit"
-		? (comment.mediaCount ?? 0)
-		: twitterMediaCount(comment, true);
+	return isMicroblogSource(platform)
+		? twitterMediaCount(comment, true)
+		: (comment.mediaCount ?? 0);
 }
 
 function commentMediaCount<T>(data: RichMessageData<T>): number {
-	if (
-		data.sourceType !== "twitter" &&
-		data.sourceType !== "threads" &&
-		data.sourceType !== "reddit"
-	)
-		return 0;
+	if (!supportsComments(data.sourceType)) return 0;
 	const platform = data.sourceType;
 	return (data.metadata?.comments ?? []).reduce(
 		(sum, comment) => sum + commentItemMediaCount(comment, platform),
@@ -609,17 +661,17 @@ function commentMediaCount<T>(data: RichMessageData<T>): number {
 function buildComments(
 	comments: PostCaptionMeta[],
 	mediaTags: string[],
-	platform: "twitter" | "threads" | "reddit",
+	platform: SourceType,
 	expandComments = false,
 	customEmoji = true,
 ): string {
+	const microblog = isMicroblogSource(platform);
 	let offset = 0;
 	const entries = comments.map((comment) => {
 		const count = commentItemMediaCount(comment, platform);
-		const media =
-			platform === "reddit"
-				? mediaTags.slice(offset, offset + Math.min(1, count))
-				: mediaTags.slice(offset, offset + count);
+		const media = microblog
+			? mediaTags.slice(offset, offset + count)
+			: mediaTags.slice(offset, offset + Math.min(1, count));
 		offset += count;
 		return { comment, media };
 	});
@@ -630,9 +682,8 @@ function buildComments(
 		comment: PostCaptionMeta;
 		media: string[];
 	}) =>
-		platform === "reddit"
-			? buildRedditComment(comment, media)
-			: buildTwitterPost(
+		microblog
+			? buildTwitterPost(
 					comment,
 					media,
 					0,
@@ -642,8 +693,11 @@ function buildComments(
 					true,
 					platform,
 					customEmoji,
-				).html;
-	if (expandComments && platform !== "reddit") {
+				).html
+			: platform === "reddit"
+				? buildRedditComment(comment, media)
+				: buildPlatformComment(comment, media, platform, customEmoji);
+	if (expandComments && microblog) {
 		return entries.map(renderEntry).filter(Boolean).join("\n");
 	}
 	const sections = commentSections(entries, ({ comment }) =>
@@ -663,20 +717,16 @@ export function selectRichMessageComments<T>(
 	data: RichMessageData<T>,
 	limit = Number.POSITIVE_INFINITY,
 ): RichMessageData<T> {
-	if (
-		(data.sourceType !== "twitter" &&
-			data.sourceType !== "threads" &&
-			data.sourceType !== "reddit") ||
-		!data.metadata?.comments?.length
-	)
+	if (!supportsComments(data.sourceType) || !data.metadata?.comments?.length)
 		return data;
 	const platform = data.sourceType;
+	const microblog = isMicroblogSource(platform);
 	const comments = data.metadata.comments;
 	const rootCount = Math.max(0, data.media.length - commentMediaCount(data));
 	const media = data.media.slice(0, rootCount);
 	let offset = rootCount;
 	const selected = (
-		data.expandComments && platform !== "reddit"
+		data.expandComments && microblog
 			? comments
 			: commentSections(comments, (comment) =>
 					commentSectionInfo(comment, platform),
@@ -684,7 +734,7 @@ export function selectRichMessageComments<T>(
 	).slice(0, limit);
 	const normalized = selected.map((comment) => {
 		const count = commentItemMediaCount(comment, platform);
-		if (platform === "reddit") {
+		if (!microblog) {
 			const item = count > 0 ? data.media[offset] : undefined;
 			if (item) media.push(item);
 			offset += count;
@@ -719,6 +769,61 @@ function buildRedditComment(
 	const dateLabel =
 		date && !Number.isNaN(date.getTime()) ? POST_DATE.format(date) : "";
 	const header = [author, dateLabel].filter(Boolean).join(" · ");
+	const text = renderPostText(meta.text ?? "", Number.POSITIVE_INFINITY);
+	const content = joinBlocks(
+		paragraph([header, text].filter(Boolean).join("<br>")),
+		mediaBlock(mediaTags),
+	);
+	return content ? `<blockquote>\n${content}\n</blockquote>` : "";
+}
+
+function commentAuthorProfileUrl(
+	platform: SourceType,
+	handle: string,
+): string | null {
+	const clean = handle.replace(/^@/, "").trim();
+	if (!clean) return null;
+	switch (platform) {
+		case "youtube":
+		case "youtubeVideo":
+			return `https://www.youtube.com/@${encodeURIComponent(clean)}`;
+		case "instagram":
+			return `https://www.instagram.com/${encodeURIComponent(clean)}/`;
+		case "tiktok":
+			return `https://www.tiktok.com/@${encodeURIComponent(clean)}`;
+		case "soundcloud":
+			return `https://soundcloud.com/${encodeURIComponent(clean)}`;
+		default:
+			return null;
+	}
+}
+
+function buildPlatformComment(
+	meta: PostCaptionMeta,
+	mediaTags: string[],
+	platform: SourceType,
+	customEmoji = true,
+): string {
+	const name = meta.authorName?.trim();
+	const handle = meta.authorHandle?.replace(/^@/, "").trim();
+	const label = name || handle;
+	const nameHtml = label ? `<b>${escapeHtml(label)}</b>` : "";
+	const profileUrl = handle ? commentAuthorProfileUrl(platform, handle) : null;
+	const linkedAuthor =
+		nameHtml && profileUrl ? `<a href="${profileUrl}">${nameHtml}</a>` : nameHtml;
+	const avatar =
+		customEmoji && meta.authorAvatarEmojiId
+			? `<tg-emoji emoji-id="${escapeHtml(meta.authorAvatarEmojiId)}">👤</tg-emoji>`
+			: "";
+	const author = [avatar, linkedAuthor].filter(Boolean).join(" ");
+	const likes =
+		meta.likeCount !== undefined && meta.likeCount > 0
+			? `👍 ${formatCount(meta.likeCount)}`
+			: "";
+	const date = meta.createdAt ? new Date(meta.createdAt) : null;
+	const dateLabel =
+		date && !Number.isNaN(date.getTime()) ? POST_DATE.format(date) : "";
+	const header = [author, likes, dateLabel].filter(Boolean).join(" · ");
 	const text = renderPostText(meta.text ?? "", Number.POSITIVE_INFINITY);
 	const content = joinBlocks(
 		paragraph([header, text].filter(Boolean).join("<br>")),

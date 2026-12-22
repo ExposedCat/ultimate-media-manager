@@ -1,17 +1,49 @@
 export type SourceType =
-	| "tiktok"
+	| "bluesky"
+	| "coub"
+	| "facebook"
+	| "imgur"
 	| "instagram"
 	| "linkedin"
-	| "facebook"
-	| "youtube"
-	| "twitter"
 	| "pinterest"
+	| "reddit"
+	| "redgifs"
 	| "soundcloud"
 	| "spotify"
+	| "streamable"
 	| "threads"
-	| "reddit"
+	| "tiktok"
+	| "twitch"
+	| "twitter"
+	| "vimeo"
+	| "youtube"
 	| "youtubeMusic"
 	| "youtubeVideo";
+
+export type MicroblogSourceType = "twitter" | "threads" | "bluesky";
+
+const COMMENT_SOURCES = new Set<SourceType>([
+	"twitter",
+	"threads",
+	"reddit",
+	"bluesky",
+	"youtube",
+	"youtubeVideo",
+	"soundcloud",
+	"instagram",
+	"tiktok",
+	"linkedin",
+]);
+
+export function supportsComments(type: SourceType | null | undefined): boolean {
+	return Boolean(type && COMMENT_SOURCES.has(type));
+}
+
+export function isMicroblogSource(
+	type: SourceType | null | undefined,
+): type is MicroblogSourceType {
+	return type === "twitter" || type === "threads" || type === "bluesky";
+}
 
 type MediaSource = {
 	type: SourceType;
@@ -79,6 +111,50 @@ const SOURCES: MediaSource[] = [
 		type: "spotify",
 		match:
 			/^https?:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?track\/[A-Za-z0-9]{22}\/?(?:[?#]|$)/i,
+	},
+	{
+		type: "bluesky",
+		match:
+			/^https?:\/\/(?:[a-z\d-]+\.)?bsky\.app\/profile\/[^/?#]+\/post\/[A-Za-z0-9]+\/?(?:[?#]|$)/i,
+	},
+	{
+		type: "twitch",
+		match: /^https?:\/\/clips\.twitch\.tv\/[A-Za-z0-9_-]+\/?(?:[?#]|$)/i,
+	},
+	{
+		type: "twitch",
+		match:
+			/^https?:\/\/(?:(?:www|m)\.)?twitch\.tv\/[^/?#]+\/clip\/[A-Za-z0-9_-]+\/?(?:[?#]|$)/i,
+	},
+	{
+		type: "coub",
+		match:
+			/^https?:\/\/(?:(?:www|m)\.)?coub\.com\/(?:view|embed)\/[A-Za-z0-9]+\/?(?:[?#]|$)/i,
+	},
+	{
+		type: "vimeo",
+		match:
+			/^https?:\/\/(?:(?:www|m|player)\.)?vimeo\.com\/(?:video\/|channels\/[^/?#]+\/|groups\/[^/?#]+\/videos\/|album\/\d+\/video\/|showcase\/\d+\/video\/|manage\/videos\/)?\d+(?:\/[a-f0-9]+)?\/?(?:[?#]|$)/i,
+	},
+	{
+		type: "streamable",
+		match:
+			/^https?:\/\/(?:(?:www|m)\.)?streamable\.com\/(?:(?:e|o|s|t)\/)?[A-Za-z0-9]+\/?(?:[?#]|$)/i,
+	},
+	{
+		type: "redgifs",
+		match:
+			/^https?:\/\/(?:(?:www|m|v3)\.)?redgifs\.com\/(?:watch|ifr|i)\/[A-Za-z0-9_-]+\/?(?:[?#]|$)/i,
+	},
+	{
+		type: "imgur",
+		match:
+			/^https?:\/\/(?:(?:www|m)\.)?imgur\.com\/(?:(?:a|album|gallery)\/[A-Za-z0-9-]+|t\/[^/?#]+\/[A-Za-z0-9-]+|(?!about|account|blog|download|explore|gallery|help|jobs|login|logout|privacy|register|removalrequest|rules|search|settings|signin|signup|t|tos|upload|user)[A-Za-z0-9]{5,})\/?(?:[?#]|$)/i,
+	},
+	{
+		type: "imgur",
+		match:
+			/^https?:\/\/i\.imgur\.com\/[A-Za-z0-9]+\.(?:gifv|mp4|webm|gif|png|jpe?g|webp)(?:[?#]|$)/i,
 	},
 ];
 

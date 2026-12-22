@@ -12,6 +12,7 @@ import {
 	type RichMessageData,
 	selectRichMessageComments,
 } from "./rich-message.ts";
+import { isMicroblogSource } from "./sources.ts";
 
 const MAX_PACKS = 5;
 const MAX_STICKERS_PER_PACK = 200;
@@ -541,15 +542,16 @@ function collectAvatarRequests<T>(
 	};
 
 	for (const rawPost of posts) {
-		if (
-			rawPost.customEmoji === false ||
-			(rawPost.sourceType !== "twitter" && rawPost.sourceType !== "threads")
-		) {
+		if (rawPost.customEmoji === false) {
+			continue;
+		}
+		const microblog = isMicroblogSource(rawPost.sourceType);
+		if (!microblog && !rawPost.metadata?.comments?.length) {
 			continue;
 		}
 		const post = selectRichMessageComments(rawPost);
 		if (!post.metadata) continue;
-		if (post.captionEnabled) {
+		if (microblog && post.captionEnabled) {
 			visitTree(post.metadata, primary, true);
 		} else if (post.metadata.comments?.length) {
 			for (const child of post.metadata.comments) {
@@ -739,9 +741,10 @@ export async function hydrateAuthorAvatars<T>(
 
 	return posts.map((post) =>
 		post.customEmoji !== false &&
-		(post.captionEnabled || Boolean(post.metadata?.comments?.length)) &&
-		(post.sourceType === "twitter" || post.sourceType === "threads") &&
-		post.metadata
+		post.metadata &&
+		((isMicroblogSource(post.sourceType) &&
+			(post.captionEnabled || Boolean(post.metadata.comments?.length))) ||
+			Boolean(post.metadata.comments?.length))
 			? { ...post, metadata: applyAvatarEmojiIds(post.metadata, resolved) }
 			: post,
 	);

@@ -16,6 +16,7 @@ import {
 	matchDownloadCommandInput,
 	matchInput,
 	normalizeInputUrl,
+	supportsComments,
 } from "../services/sources.ts";
 import { downloadMatchedUrl } from "../services/url-download.ts";
 import { youtubeClip } from "../services/youtube-clip.ts";
@@ -57,12 +58,6 @@ mediaDownloadController.on(
 				const normalized = normalizeInputUrl(rawUrl);
 				const matched = matcher(normalized);
 				if (!matched.type || !matched.match) continue;
-				const comments =
-					matched.type === "twitter" ||
-					matched.type === "threads" ||
-					matched.type === "reddit"
-						? commentsAfterUrl(ctx.message, rawUrl)
-						: 0;
 				const clip =
 					matched.type === "youtubeVideo"
 						? youtubeClip(
@@ -71,6 +66,10 @@ mediaDownloadController.on(
 								clipEnabled,
 							)
 						: null;
+				const comments =
+					!clip && supportsComments(matched.type)
+						? commentsAfterUrl(ctx.message, rawUrl)
+						: 0;
 				if (comments === 0 && !clip && getCachedMedia(normalized, cacheQuery)) {
 					continue;
 				}

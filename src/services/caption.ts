@@ -7,6 +7,19 @@ import type { SourceType } from "./sources.ts";
 // Normalized, transport-agnostic subset of postfetch metadata that the caption
 // renderer needs. Mapped from the library result at the resolver boundary so the
 // library's own types never leak deeper into the bot.
+export type PostPollChoiceMeta = {
+	label: string;
+	count: number;
+	percentage: number;
+};
+
+export type PostPollMeta = {
+	choices: PostPollChoiceMeta[];
+	totalVotes: number;
+	ended: boolean;
+	endsAt?: string;
+};
+
 export type PostCaptionMeta = {
 	postId?: string;
 	replyToId?: string;
@@ -30,6 +43,8 @@ export type PostCaptionMeta = {
 	quotedPost?: PostCaptionMeta;
 	parentPost?: PostCaptionMeta;
 	subreddit?: string;
+	communityNote?: string;
+	poll?: PostPollMeta;
 };
 
 export type CaptionSetting = Extract<keyof Settings, `caption${string}`>;

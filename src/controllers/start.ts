@@ -10,6 +10,7 @@ const SUPPORTED_PLATFORMS: readonly SourceType[] = [
 	"tiktok",
 	"twitter",
 	"threads",
+	"bluesky",
 	"reddit",
 	"youtube",
 	"youtubeMusic",
@@ -18,6 +19,12 @@ const SUPPORTED_PLATFORMS: readonly SourceType[] = [
 	"pinterest",
 	"soundcloud",
 	"spotify",
+	"twitch",
+	"vimeo",
+	"coub",
+	"streamable",
+	"redgifs",
+	"imgur",
 ];
 
 const PLATFORMS_HTML = SUPPORTED_PLATFORMS.map(

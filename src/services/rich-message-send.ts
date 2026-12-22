@@ -6,6 +6,7 @@ import {
 	buildRichMessage,
 	selectRichMessageComments,
 } from "./rich-message.ts";
+import { supportsComments } from "./sources.ts";
 
 export function sendRichMessageWithFallback<T, R>(
 	input: RichMessageData<T>,
@@ -54,7 +55,7 @@ async function sendWithFallback<T, R>(
 ): Promise<R> {
 	const posts = inputs.map((post) => selectRichMessageComments(post));
 	const counts = posts.map((post) =>
-		post.sourceType === "twitter" || post.sourceType === "reddit"
+		supportsComments(post.sourceType)
 			? (post.metadata?.comments?.length ?? 0)
 			: 0,
 	);

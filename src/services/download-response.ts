@@ -12,7 +12,11 @@ import { responseLanguages } from "./languages.ts";
 import type { CachedMedia } from "./media-file-cache.ts";
 import { buildSenderCredit } from "./rich-message.ts";
 import { getResponseSettings, responseSlideshowDelay } from "./slideshow.ts";
-import type { SourceType } from "./sources.ts";
+import {
+	type SourceType,
+	isMicroblogSource,
+	supportsComments,
+} from "./sources.ts";
 
 export type DownloadResponse = {
 	baseText: string;
@@ -58,7 +62,9 @@ export function attributionMediaKind(
 ): DownloadResponseMediaKind | null {
 	const count = metadata?.mediaCount;
 	if (
-		!["twitter", "threads", "reddit"].includes(sourceType) ||
+		(!isMicroblogSource(sourceType) &&
+			sourceType !== "reddit" &&
+			!metadata?.comments?.length) ||
 		count === undefined
 	)
 		return kind;
@@ -102,7 +108,7 @@ function getPromoText(
 ) {
 	const text = ctx.i18n.t("promoCaption", {
 		viewUrl: ctx.i18n.t(`viewOn.${data.sourceType}`, {
-			kind: `${kind}${(data.sourceType === "twitter" || data.sourceType === "threads") && meta?.isComment ? " comment" : ""}${meta?.comments?.length ? " with comments" : ""}`,
+			kind: `${kind}${isMicroblogSource(data.sourceType) && meta?.isComment ? " comment" : ""}${meta?.comments?.length ? " with comments" : ""}`,
 			postUrl: escapeHtml(captionPostUrl(data)),
 			userName: escapeHtml(data.userName),
 			userId: data.userId,
@@ -151,6 +157,10 @@ export function buildDownloadResponseBaseText(
 	// The "youtube" source matches /shorts/ links; regular links use "youtubeVideo".
 	if (data.sourceType === "youtube" && mediaKind === "video") {
 		return getPromoText(ctx, data, "short", meta);
+	}
+
+	if (data.sourceType === "twitch" && mediaKind === "video") {
+		return getPromoText(ctx, data, "clip", meta);
 	}
 
 	const kind =

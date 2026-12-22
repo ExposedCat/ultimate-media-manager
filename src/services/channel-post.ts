@@ -22,6 +22,7 @@ import {
 } from "./rich-message.ts";
 import {
 	type SourceType,
+	isMicroblogSource,
 	matchDownloadCommandInput,
 	normalizeInputUrl,
 } from "./sources.ts";
@@ -52,16 +53,23 @@ const MARK_PATTERN =
 	/\{\s*([^{}\s]+?)((?:\s*:\s*(?:caption|source))*)\s*\}/gi;
 
 const PLATFORM_NAMES: Record<SourceType, string> = {
+	bluesky: "Bluesky",
+	coub: "Coub",
 	facebook: "Facebook",
+	imgur: "Imgur",
 	instagram: "Instagram",
 	linkedin: "LinkedIn",
 	pinterest: "Pinterest",
 	reddit: "Reddit",
+	redgifs: "RedGifs",
 	soundcloud: "SoundCloud",
 	spotify: "Spotify",
+	streamable: "Streamable",
 	threads: "Threads",
 	tiktok: "TikTok",
+	twitch: "Twitch",
 	twitter: "X",
+	vimeo: "Vimeo",
 	youtube: "YouTube",
 	youtubeMusic: "YouTube",
 	youtubeVideo: "YouTube",
@@ -133,14 +141,15 @@ export function buildChannelSourceLink(
 		kind = "track";
 	} else if (mark.sourceType === "youtube" && resolvedKind === "video") {
 		kind = "short";
+	} else if (mark.sourceType === "twitch" && resolvedKind === "video") {
+		kind = "clip";
 	} else if (resolvedKind === "images") {
 		kind = "slider";
 	} else {
 		kind = resolvedKind;
 	}
 	const suffix =
-		(mark.sourceType === "twitter" || mark.sourceType === "threads") &&
-		metadata?.isComment
+		isMicroblogSource(mark.sourceType) && metadata?.isComment
 			? " comment"
 			: "";
 	return `<a href="${escapeHtml(mark.url)}">${PLATFORM_NAMES[mark.sourceType]} ${kind}${suffix}</a>`;

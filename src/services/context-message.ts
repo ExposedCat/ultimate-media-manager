@@ -1,4 +1,4 @@
-import { type InputMatcher, matchInput } from "./sources.ts";
+import { type InputMatcher, matchInput, supportsComments } from "./sources.ts";
 
 export type MessageEntityLike = {
 	type: string;
@@ -73,8 +73,7 @@ export function isStandaloneUrlMessage(message: MessageLike, url: string) {
 	if (/^[ \t]+a\s*$/.test(suffix)) return true;
 
 	const { type } = matchInput(url);
-	if (type !== "twitter" && type !== "threads" && type !== "reddit")
-		return false;
+	if (!supportsComments(type)) return false;
 
 	const match = suffix.match(/^[ \t]+(?:a[ \t]+(\d+)|(\d+)(?:[ \t]+a)?)\s*$/);
 	return Boolean(match && Number.isSafeInteger(Number(match[1] ?? match[2])));

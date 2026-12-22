@@ -9,7 +9,7 @@ import {
 } from "@postfetch/core";
 
 import { APP_ENV } from "../config/env.ts";
-import type { PostCaptionMeta } from "./caption.ts";
+import type { PostCaptionMeta, PostPollMeta } from "./caption.ts";
 import { commentSections } from "./comment-sections.ts";
 import { isRedditAccessDenied, isYoutubeBotCheck } from "./failure.ts";
 import {
@@ -21,6 +21,7 @@ import type { MediaCacheScope } from "./media-file-cache.ts";
 import { TELEGRAM_MAX_UPLOAD_BYTES } from "./rich-media-upload.ts";
 import { slideshowDelay } from "./slideshow.ts";
 import { buildSlideshowWithCounter } from "./slideshow-counter.ts";
+import { type SourceType, supportsComments } from "./sources.ts";
 import { prepareDownloadedMp4 } from "./video-compress.ts";
 import { warpFetch } from "./warp.ts";
 
@@ -95,15 +96,15 @@ export async function downloadResolvedPostfetch(
 	const delay = slideshowDelay(options);
 	const meta = toCaptionMeta(result);
 	const cacheScope = buildCacheScope(result, options);
-	const platform = result.platform as string;
 	const hasComments =
-		Boolean(meta) &&
-		(platform === "twitter" ||
-			platform === "reddit" ||
-			platform === "threads");
+		Boolean(meta) && supportsComments(result.platform as SourceType);
 
 	const downloadComments = async () => {
 		if (!hasComments || !meta) return [] as DownloadMediaFile[];
+		if (result.comments.length === 0) {
+			meta.comments = [];
+			return [] as DownloadMediaFile[];
+		}
 		try {
 			const selected = commentSections(result.comments, (comment) => ({
 				text: comment.metadata.text,
@@ -123,6 +124,9 @@ export async function downloadResolvedPostfetch(
 				})),
 			);
 			meta.comments = downloaded.map((comment) => comment.metadata);
+			if (meta.mediaCount === undefined) {
+				meta.mediaCount = result.items.length;
+			}
 			return downloaded.flatMap((comment) => comment.files);
 		} catch {
 			meta.comments = [];
@@ -196,10 +200,12 @@ async function downloadSlideshow(
 	};
 }
 
-// Accept parent metadata while deployments transition to the next Postfetch patch.
+// Accept parent, Community Note, and poll metadata across Postfetch versions.
 type TwitterMetadata = PostMetadata & {
 	extra?: TwitterExtra & {
 		parentTweet?: { id: string; metadata: TwitterMetadata };
+		communityNote?: { text: string; urls?: string[] };
+		poll?: PostPollMeta;
 	};
 };
 
@@ -282,6 +288,13 @@ export function toCaptionMeta(
 			result.items,
 		);
 	}
+	if ((result.platform as string) === "bluesky") {
+		return toThreadsCaptionMeta(
+			result.metadata as ThreadsMetadata,
+			result.id,
+			result.items,
+		);
+	}
 	const meta = result.metadata;
 	// Read the optional fallback marker while the published dependency catches up.
 	const spotifyExtra =
@@ -338,6 +351,8 @@ function toTwitterCaptionMeta(
 	const linkPreviewCount = ownItems.filter(
 		(item) => item.role === "linkPreview",
 	).length;
+	const communityNote = meta.extra?.communityNote?.text?.trim();
+	const poll = meta.extra?.poll;
 	return {
 		...toBaseCaptionMeta(meta),
 		postId,
@@ -345,6 +360,8 @@ function toTwitterCaptionMeta(
 		...(isComment && { isComment: true }),
 		mediaCount: ownItems.length,
 		...(linkPreviewCount > 0 && { linkPreviewCount }),
+		...(communityNote && { communityNote }),
+		...(poll?.choices?.length && { poll }),
 		parentPost: parent
 			? toTwitterCaptionMeta(parent.metadata, parent.id, [])
 			: undefined,

@@ -48,6 +48,7 @@ import {
 	type SourceType,
 	matchInput,
 	normalizeInputUrl,
+	supportsComments,
 } from "./sources.ts";
 import { youtubeClip } from "./youtube-clip.ts";
 
@@ -598,10 +599,6 @@ export async function downloadMatchedUrl(
 			url,
 		});
 
-		const comments =
-			type === "twitter" || type === "threads" || type === "reddit"
-				? commentsAfterUrl(sourceMessage, inputUrl)
-				: 0;
 		const clip =
 			type === "youtubeVideo"
 				? youtubeClip(
@@ -610,6 +607,10 @@ export async function downloadMatchedUrl(
 						getResponseSettings(ctx).youtubeClip,
 					)
 				: null;
+		const comments =
+			!clip && supportsComments(type)
+				? commentsAfterUrl(sourceMessage, inputUrl)
+				: 0;
 		const cacheable = comments === 0 && !clip;
 		const forceAd = forceAdAfterUrl(sourceMessage, inputUrl);
 		const responseData = {
