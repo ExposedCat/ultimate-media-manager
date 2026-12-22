@@ -414,6 +414,149 @@ async function runPass2(
 	return new Uint8Array(await outputFile.arrayBuffer());
 }
 
+export type PreparedMp4 = {
+	data: Uint8Array;
+	thumbnail: Uint8Array;
+	width: number;
+	height: number;
+	duration: number;
+};
+
+function validJpegThumbnail(bytes: Uint8Array): boolean {
+	return (
+		bytes.length >= 4 &&
+		bytes.length < 200_000 &&
+		bytes[0] === 0xff &&
+		bytes[1] === 0xd8 &&
+		bytes[bytes.length - 2] === 0xff &&
+		bytes[bytes.length - 1] === 0xd9
+	);
+}
+
+function parseEncodedTimeSeconds(stderr: string): number | undefined {
+	let last: number | undefined;
+	for (const match of stderr.matchAll(
+		/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g,
+	)) {
+		const seconds =
+			Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+		if (Number.isFinite(seconds) && seconds > 0) last = seconds;
+	}
+	return last;
+}
+
+export async function prepareDownloadedMp4(
+	bytes: Uint8Array,
+	options: {
+		ffmpegPath?: string;
+		skipRemuxAboveBytes?: number;
+		timeoutMs?: number;
+	} = {},
+): Promise<PreparedMp4 | null> {
+	if (bytes.byteLength === 0) return null;
+	const ffmpegPath = options.ffmpegPath ?? APP_ENV.FFMPEG_PATH;
+	const timeoutMs = options.timeoutMs ?? 60_000;
+	const skipRemux =
+		options.skipRemuxAboveBytes !== undefined &&
+		bytes.byteLength > options.skipRemuxAboveBytes;
+
+	const workDir = await mkdtemp(join(tmpdir(), "umm-mp4-"));
+	const inputPath = join(workDir, "input.mp4");
+	const outputPath = join(workDir, "output.mp4");
+	const thumbnailPath = join(workDir, "thumbnail.jpg");
+
+	try {
+		await Bun.write(inputPath, bytes);
+		const args = skipRemux
+			? [
+					"-nostdin",
+					"-hide_banner",
+					"-y",
+					"-i",
+					inputPath,
+					"-map",
+					"0:v:0",
+					"-frames:v",
+					"1",
+					"-vf",
+					"scale=320:320:force_original_aspect_ratio=decrease",
+					"-c:v",
+					"mjpeg",
+					"-q:v",
+					"5",
+					thumbnailPath,
+				]
+			: [
+					"-nostdin",
+					"-hide_banner",
+					"-y",
+					"-i",
+					inputPath,
+					"-map",
+					"0:v:0",
+					"-map",
+					"0:a:0?",
+					"-c",
+					"copy",
+					"-movflags",
+					"+faststart",
+					"-avoid_negative_ts",
+					"make_zero",
+					"-use_editlist",
+					"0",
+					outputPath,
+					"-map",
+					"0:v:0",
+					"-frames:v",
+					"1",
+					"-vf",
+					"scale=320:320:force_original_aspect_ratio=decrease",
+					"-c:v",
+					"mjpeg",
+					"-q:v",
+					"5",
+					thumbnailPath,
+				];
+		const run = await runFfmpeg(ffmpegPath, args, timeoutMs);
+		if (run.exitCode !== 0) return null;
+
+		const encodedTime = parseEncodedTimeSeconds(run.stderr);
+		let info = parseFfmpegProbe(run.stderr, { duration: encodedTime });
+		if (!info && !skipRemux) {
+			const fallbackProbe = await runFfmpeg(
+				ffmpegPath,
+				["-nostdin", "-hide_banner", "-i", outputPath],
+				Math.min(timeoutMs, 15_000),
+			);
+			info = parseFfmpegProbe(fallbackProbe.stderr, { duration: encodedTime });
+		}
+		if (!info) return null;
+
+		const [data, thumbnail] = await Promise.all([
+			skipRemux
+				? Promise.resolve(bytes)
+				: Bun.file(outputPath)
+						.arrayBuffer()
+						.then((buf) => new Uint8Array(buf)),
+			Bun.file(thumbnailPath)
+				.arrayBuffer()
+				.then((buf) => new Uint8Array(buf)),
+		]);
+		if (data.byteLength === 0 || !validJpegThumbnail(thumbnail)) {
+			return null;
+		}
+		return {
+			data,
+			thumbnail,
+			width: info.width,
+			height: info.height,
+			duration: Math.ceil(info.duration),
+		};
+	} finally {
+		await rm(workDir, { recursive: true, force: true });
+	}
+}
+
 export async function compressVideoToFit(
 	bytes: Uint8Array,
 	options: CompressVideoOptions,

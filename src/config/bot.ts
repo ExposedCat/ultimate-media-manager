@@ -134,24 +134,28 @@ export async function startBot(database: Database) {
 	extendContext(bot, database);
 	setupControllers(bot);
 
-	await bot.api.setMyCommands([
-		{ command: "start", description: "About the bot" },
-		{ command: "help", description: "How to use the bot" },
-		{ command: "download", description: "Download media from a replied link" },
-		{
-			command: "settings",
-			description: "Configure captions, slideshows, languages and cleanup",
-			is_ephemeral: true,
-		},
-		{
-			command: "lang",
-			description: "Set allowed post languages",
-			is_ephemeral: true,
-		},
+	await Promise.all([
+		bot.api.setMyCommands([
+			{ command: "start", description: "About the bot" },
+			{ command: "help", description: "How to use the bot" },
+			{
+				command: "download",
+				description: "Download media from a replied link",
+			},
+			{
+				command: "settings",
+				description: "Configure captions, slideshows, languages and cleanup",
+				is_ephemeral: true,
+			},
+			{
+				command: "lang",
+				description: "Set allowed post languages",
+				is_ephemeral: true,
+			},
+		]),
+		bot.api.deleteWebhook(),
+		bot.init(),
 	]);
-
-	await bot.api.deleteWebhook();
-	await bot.init();
 
 	return { bot, i18n, runner: run(bot) };
 }

@@ -1,13 +1,23 @@
+import type { InputFile } from "grammy";
 import type { DownloadContext } from "../types/context.ts";
 import { cacheDownloadedMedia } from "./cache-media.ts";
-import { downloadMediaForUrl, toDownloadedMedia } from "./download-media.ts";
+import {
+	type DownloadedMedia,
+	downloadMediaForUrl,
+	toDownloadedMedia,
+} from "./download-media.ts";
 import { responseLanguages } from "./languages.ts";
-import { deleteCachedMedia, getCachedMedia } from "./media-file-cache.ts";
+import {
+	type MediaCacheScope,
+	deleteCachedMedia,
+	getCachedMedia,
+} from "./media-file-cache.ts";
 import {
 	downloadResolvedPostfetch,
 	resolvePostfetch,
 	toCaptionMeta,
 } from "./postfetch.ts";
+import { prepareDownloadedRichMedia } from "./rich-media-upload.ts";
 import type { RichMessageData } from "./rich-message.ts";
 import { responseSlideshowDelay } from "./slideshow.ts";
 import { cachedMediaItems } from "./url-download.ts";
@@ -16,8 +26,9 @@ type LinkContext = Pick<
 	DownloadContext,
 	"api" | "chat" | "guestMessage" | "objects"
 >;
-type LinkMedia = Pick<RichMessageData<string>, "media" | "metadata"> & {
+type LinkMedia<T = string> = Pick<RichMessageData<T>, "media" | "metadata"> & {
 	cached: boolean;
+	cacheScope?: MediaCacheScope;
 };
 
 // X serves the same photo in several display sizes and URL spellings.
@@ -31,13 +42,17 @@ function attachmentKey(src: string) {
 	return src;
 }
 
-export async function resolveLinkMedia(
+async function resolveLinkBase(
 	ctx: LinkContext,
 	url: string,
 	useCache: boolean,
 	browserMedia?: string[],
 	requireVideo = false,
-): Promise<LinkMedia | null> {
+): Promise<
+	| { kind: "ready"; value: LinkMedia<string> }
+	| { kind: "downloaded"; media: DownloadedMedia }
+	| null
+> {
 	const options = {
 		slideshowDelay: responseSlideshowDelay(ctx),
 		languages: responseLanguages(ctx),
@@ -46,7 +61,10 @@ export async function resolveLinkMedia(
 	if (cached) {
 		const media = cachedMediaItems(cached);
 		if (!requireVideo || media.some((item) => item.kind === "video"))
-			return { media, metadata: cached.metadata, cached: true };
+			return {
+				kind: "ready",
+				value: { media, metadata: cached.metadata, cached: true },
+			};
 		deleteCachedMedia(url, options);
 	}
 
@@ -66,12 +84,15 @@ export async function resolveLinkMedia(
 			)
 		) {
 			return {
-				metadata,
-				media: result.items.map((item) => ({
-					kind: item.kind,
-					media: item.url,
-				})),
-				cached: false,
+				kind: "ready",
+				value: {
+					metadata,
+					media: result.items.map((item) => ({
+						kind: item.kind,
+						media: item.url,
+					})),
+					cached: false,
+				},
 			};
 		}
 		const files = await downloadResolvedPostfetch(result, options);
@@ -83,14 +104,65 @@ export async function resolveLinkMedia(
 		downloaded = await downloadMediaForUrl(url, options);
 	}
 	if (downloaded.media) {
-		const uploaded = await cacheDownloadedMedia(ctx, downloaded.media, url);
-		if (!uploaded) return null;
-		const media = cachedMediaItems(uploaded);
-		if (requireVideo && !media.some((item) => item.kind === "video"))
-			throw new Error("Missing video attachment");
-		return { media, metadata: downloaded.media.metadata, cached: false };
+		return { kind: "downloaded", media: downloaded.media };
 	}
 	return !requireVideo && downloaded.metadata
-		? { media: [], metadata: downloaded.metadata, cached: false }
+		? {
+				kind: "ready",
+				value: { media: [], metadata: downloaded.metadata, cached: false },
+			}
 		: null;
+}
+
+export async function resolveLinkMedia(
+	ctx: LinkContext,
+	url: string,
+	useCache: boolean,
+	browserMedia?: string[],
+	requireVideo = false,
+): Promise<LinkMedia<string> | null> {
+	const resolved = await resolveLinkBase(
+		ctx,
+		url,
+		useCache,
+		browserMedia,
+		requireVideo,
+	);
+	if (!resolved) return null;
+	if (resolved.kind === "ready") return resolved.value;
+
+	const uploaded = await cacheDownloadedMedia(ctx, resolved.media, url);
+	if (!uploaded) return null;
+	const media = cachedMediaItems(uploaded);
+	if (requireVideo && !media.some((item) => item.kind === "video"))
+		throw new Error("Missing video attachment");
+	return { media, metadata: resolved.media.metadata, cached: false };
+}
+
+export async function resolveDirectLinkMedia(
+	ctx: LinkContext,
+	url: string,
+	useCache: boolean,
+	browserMedia?: string[],
+	requireVideo = false,
+): Promise<LinkMedia<string | InputFile> | null> {
+	const resolved = await resolveLinkBase(
+		ctx,
+		url,
+		useCache,
+		browserMedia,
+		requireVideo,
+	);
+	if (!resolved) return null;
+	if (resolved.kind === "ready") return resolved.value;
+
+	const media = await prepareDownloadedRichMedia(resolved.media);
+	if (requireVideo && !media.some((item) => item.kind === "video"))
+		throw new Error("Missing video attachment");
+	return {
+		media,
+		metadata: resolved.media.metadata,
+		cached: false,
+		cacheScope: resolved.media.cacheScope,
+	};
 }

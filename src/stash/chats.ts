@@ -8,6 +8,14 @@ import type { StashAccount } from "./auth.ts";
 type Destination = { id: number; name: string; avatar?: string };
 
 const DISCOVERY_CONCURRENCY = 5;
+const CHAT_META_TTL_MS = 5 * 60 * 1000;
+const MAX_CHAT_META_ENTRIES = 1_024;
+
+type CachedChatMeta = {
+	chat: ChatFullInfo | null;
+	botCanShare: boolean;
+	until: number;
+};
 
 function canShare(member: ChatMember, chat: ChatFullInfo) {
 	switch (member.status) {
@@ -35,6 +43,7 @@ export class StashChats {
 		string,
 		{ url: string; until: number }
 	>();
+	private readonly chatMetaCache = new Map<number, CachedChatMeta>();
 
 	constructor(
 		private readonly db: Database,
@@ -42,17 +51,57 @@ export class StashChats {
 		private readonly cacheChatId: number,
 	) {}
 
-	private async chatInfo(chatId: number, userId: number) {
+	private getCachedChatMeta(chatId: number): CachedChatMeta | undefined {
+		const cached = this.chatMetaCache.get(chatId);
+		if (!cached) return undefined;
+		if (cached.until <= Date.now()) {
+			this.chatMetaCache.delete(chatId);
+			return undefined;
+		}
+		this.chatMetaCache.delete(chatId);
+		this.chatMetaCache.set(chatId, cached);
+		return cached;
+	}
+
+	private setCachedChatMeta(
+		chatId: number,
+		chat: ChatFullInfo | null,
+		botCanShare: boolean,
+	) {
+		this.chatMetaCache.delete(chatId);
+		if (this.chatMetaCache.size >= MAX_CHAT_META_ENTRIES) {
+			const oldest = this.chatMetaCache.keys().next().value;
+			if (oldest !== undefined) this.chatMetaCache.delete(oldest);
+		}
+		this.chatMetaCache.set(chatId, {
+			chat,
+			botCanShare,
+			until: Date.now() + CHAT_META_TTL_MS,
+		});
+	}
+
+	private async chatInfo(chatId: number, userId: number, useMetaCache = false) {
 		const api = this.bot.api;
 		try {
 			if (chatId === userId) return await api.getChat(chatId);
+			const cachedMeta = useMetaCache
+				? this.getCachedChatMeta(chatId)
+				: undefined;
+			if (cachedMeta) {
+				if (!cachedMeta.chat || !cachedMeta.botCanShare) return null;
+				const member = await api.getChatMember(chatId, userId);
+				if (member.status === "left" || member.status === "kicked") return null;
+				return canShare(member, cachedMeta.chat) ? cachedMeta.chat : null;
+			}
 			const member = await api.getChatMember(chatId, userId);
 			if (member.status === "left" || member.status === "kicked") return null;
 			const [chat, bot] = await Promise.all([
 				api.getChat(chatId),
 				api.getChatMember(chatId, this.bot.botInfo.id),
 			]);
-			return canShare(member, chat) && canShare(bot, chat) ? chat : null;
+			const botCanShare = canShare(bot, chat);
+			this.setCachedChatMeta(chatId, chat, botCanShare);
+			return canShare(member, chat) && botCanShare ? chat : null;
 		} catch (error) {
 			if (error instanceof GrammyError && [400, 403].includes(error.error_code))
 				return null;
@@ -146,7 +195,7 @@ export class StashChats {
 			return cached;
 		}
 
-		const load = this.discover(account);
+		const load = this.discover(account, refresh);
 		this.loading.set(account.id, load);
 		try {
 			const chats = await load;
@@ -163,7 +212,10 @@ export class StashChats {
 		}
 	}
 
-	private async discover(account: StashAccount): Promise<Destination[]> {
+	private async discover(
+		account: StashAccount,
+		refresh = false,
+	): Promise<Destination[]> {
 		const privateChat =
 			account.id === this.cacheChatId
 				? null
@@ -189,7 +241,7 @@ export class StashChats {
 		const worker = async () => {
 			while (nextIndex < chatIds.length) {
 				const id = chatIds[nextIndex++];
-				const chat = await this.chatInfo(id, account.id);
+				const chat = await this.chatInfo(id, account.id, !refresh);
 				if (!chat) continue;
 				destinations.set(id, {
 					id,

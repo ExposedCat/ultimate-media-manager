@@ -3,11 +3,26 @@ import { InputFile } from "grammy";
 import type { PostCaptionMeta } from "./caption.ts";
 import { getFailureCode, isYoutubeBotCheck } from "./failure.ts";
 import type { DownloadMediaFile, DownloadMediaResult } from "./media.ts";
-import type { MediaCacheScope } from "./media-file-cache.ts";
+import {
+	type MediaCacheScope,
+	normalizeMediaCacheUrl,
+} from "./media-file-cache.ts";
 import {
 	type MediaDownloadOptions,
 	downloadWithPostfetch,
 } from "./postfetch.ts";
+
+const inFlightDownloads = new Map<string, Promise<DownloadMediaResult | null>>();
+
+function inFlightKey(url: string, options: MediaDownloadOptions): string {
+	return JSON.stringify([
+		normalizeMediaCacheUrl(url),
+		options.slideshowDelay ?? null,
+		options.languages ?? null,
+		options.comments ?? 0,
+		options.clip ?? null,
+	]);
+}
 
 export type DownloadedMediaGroupItem = {
 	file: InputFile;
@@ -58,8 +73,18 @@ export async function downloadMediaForUrl(
 	metadata?: PostCaptionMeta;
 }> {
 	let result: DownloadMediaResult | null;
+	const key = inFlightKey(url, options);
+	let pending = inFlightDownloads.get(key);
+	if (!pending) {
+		pending = downloadWithPostfetch(url, options).finally(() => {
+			if (inFlightDownloads.get(key) === pending) {
+				inFlightDownloads.delete(key);
+			}
+		});
+		inFlightDownloads.set(key, pending);
+	}
 	try {
-		result = await downloadWithPostfetch(url, options);
+		result = await pending;
 	} catch (caught) {
 		const errorCode = getFailureCode(caught);
 		return {

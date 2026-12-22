@@ -1,16 +1,28 @@
 import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import {
 	DEVELOPER_NOTICE_TTL_MS,
 	openDatabase,
 } from "../src/config/database.ts";
 import {
+	DEFAULT_SETTINGS,
 	getOrCreateChat,
 	getOrCreateUserSettings,
 	getUserSettings,
 	setChatSetting,
 	setUserSetting,
 } from "../src/services/chat.ts";
+import { downloadMediaForUrl } from "../src/services/download-media.ts";
+import {
+	deleteCachedMedia,
+	getCachedMedia,
+	normalizeMediaCacheUrl,
+	setCachedMedia,
+} from "../src/services/media-file-cache.ts";
+import { prepareDownloadedMp4 } from "../src/services/video-compress.ts";
 import { StashAuth } from "../src/stash/auth.ts";
+import { StashChats } from "../src/stash/chats.ts";
+import type { Bot } from "../src/types/telegram.ts";
 
 test("chat and userSettings cache hits skip SQLite reads and write through on mutations", async () => {
 	const db = openDatabase(":memory:");
@@ -175,4 +187,125 @@ test("StashAuth caches validated sessions and invalidates on logout", async () =
 	} finally {
 		db.close();
 	}
+});
+
+test("normalizeMediaCacheUrl strips tracking params while preserving content params", () => {
+	expect(
+		normalizeMediaCacheUrl(
+			"https://www.instagram.com/reel/abc/?igsh=xyz123&utm_source=ig_web_copy_link",
+		),
+	).toEqual("https://www.instagram.com/reel/abc");
+	expect(
+		normalizeMediaCacheUrl(
+			"https://www.instagram.com/p/abc/?img_index=2&igsh=xyz",
+		),
+	).toEqual("https://www.instagram.com/p/abc?img_index=2");
+	expect(
+		normalizeMediaCacheUrl("https://x.com/user/status/12345?s=46&t=abcdef"),
+	).toEqual("https://x.com/user/status/12345");
+	expect(
+		normalizeMediaCacheUrl("https://www.youtube.com/watch?v=abc123&si=trackme&t=30"),
+	).toEqual("https://www.youtube.com/watch?t=30&v=abc123");
+
+	const base = "https://x.com/user/status/99999";
+	try {
+		setCachedMedia(`${base}?s=20&t=first`, { kind: "image", fileId: "f1" });
+		expect(getCachedMedia(`${base}?s=46&t=second`)?.kind).toEqual("image");
+	} finally {
+		deleteCachedMedia(base);
+	}
+});
+
+test("downloadMediaForUrl coalesces concurrent in-flight requests for the same URL", async () => {
+	const originalFetch = globalThis.fetch;
+	let syndicationCalls = 0;
+	const gate = Promise.withResolvers<void>();
+	globalThis.fetch = (async (input) => {
+		const target = String(input);
+		if (target.includes("cdn.syndication.twimg.com")) {
+			syndicationCalls++;
+			await gate.promise;
+			return Response.json({
+				id_str: "777",
+				text: "Coalesced post",
+			});
+		}
+		throw new Error(`Unexpected fetch ${target}`);
+	}) as typeof fetch;
+
+	try {
+		const p1 = downloadMediaForUrl("https://x.com/test/status/777?s=20");
+		const p2 = downloadMediaForUrl("https://x.com/test/status/777?s=46");
+		gate.resolve();
+		const [r1, r2] = await Promise.all([p1, p2]);
+		expect(syndicationCalls).toEqual(1);
+		expect(r1.metadata?.text).toEqual("Coalesced post");
+		expect(r2.metadata?.text).toEqual("Coalesced post");
+	} finally {
+		globalThis.fetch = originalFetch;
+	}
+});
+
+test("StashChats caches global chat metadata and bot status across users during discovery", async () => {
+	const db = openDatabase(":memory:");
+	try {
+		db.sqlite
+			.query("INSERT INTO chats (chat_id, title, settings) VALUES (?, ?, ?)")
+			.run(-201, "Shared Group", JSON.stringify(DEFAULT_SETTINGS));
+		let getChatCalls = 0;
+		let botMemberCalls = 0;
+		const bot = {
+			botInfo: { id: 99 },
+			api: {
+				getChatMember: (_chat: number, user: number) => {
+					if (user === 99) botMemberCalls++;
+					return { status: "member" };
+				},
+				getChat: () => {
+					getChatCalls++;
+					return { type: "supergroup", title: "Shared Group" };
+				},
+			},
+		} as unknown as Bot;
+		const chats = new StashChats(db, bot, -999);
+		expect((await chats.list({ id: 1, name: "A" })).length).toEqual(1);
+		expect((await chats.list({ id: 2, name: "B" })).length).toEqual(1);
+		expect(getChatCalls).toEqual(1);
+		expect(botMemberCalls).toEqual(1);
+	} finally {
+		db.close();
+	}
+});
+
+test("prepareDownloadedMp4 skips remux when bytes exceed skipRemuxAboveBytes", async () => {
+	const generated = Bun.spawnSync(
+		[
+			"ffmpeg",
+			"-hide_banner",
+			"-loglevel",
+			"error",
+			"-f",
+			"lavfi",
+			"-i",
+			"color=size=64x64:duration=1",
+			"-c:v",
+			"mpeg4",
+			"-f",
+			"mp4",
+			"-movflags",
+			"frag_keyframe+empty_moov",
+			"pipe:1",
+		],
+		{ stdout: "pipe", stderr: "pipe" },
+	);
+	assert(generated.success);
+	const raw = new Uint8Array(generated.stdout);
+	const prepared = await prepareDownloadedMp4(raw, {
+		skipRemuxAboveBytes: 1,
+	});
+	assert(prepared);
+	expect(prepared.data).toBe(raw);
+	expect(prepared.width).toEqual(64);
+	expect(prepared.height).toEqual(64);
+	expect(prepared.thumbnail.slice(0, 2)).toEqual(Uint8Array.of(0xff, 0xd8));
 });

@@ -151,24 +151,30 @@ test("Stash downloads the MP4 behind a browser poster and sends the playable Tel
 		throw new Error(`Unexpected request ${target}`);
 	}) as typeof fetch;
 	const messages: InputRichMessage[] = [];
+	const cacheUploads: InputRichMessage[] = [];
 	const ctx = context((id, msg) => {
 		if (id === chatId) {
 			messages.push(msg);
-			return {};
+			return {
+				rich_message: { blocks: [{ video: { file_id: "playable-mp4" } }] },
+			};
 		}
-		assert(msg.media?.[0].media.media instanceof InputFile);
-		expect(msg.media[0].media.type).toEqual("video");
-		return {
-			rich_message: { blocks: [{ video: { file_id: "playable-mp4" } }] },
-		};
+		cacheUploads.push(msg);
+		return {};
 	});
 	try {
 		await sendSelection(ctx, user, share([{ url, media: [poster] }]));
 		assert(downloaded);
+		expect(cacheUploads.length).toEqual(0);
 		expect(messages.length).toEqual(1);
 		expect(messages[0].html ?? "").toContain("this video");
-		expect(messages[0].media?.[0].media.media).toEqual("playable-mp4");
+		expect(messages[0].media?.[0].media.media).toBeInstanceOf(InputFile);
 		expect(messages[0].media?.[0].media.type).toEqual("video");
+
+		// Follow-up share reuses the Telegram file_id cached from the direct upload.
+		await sendSelection(ctx, user, share([{ url, media: [poster] }]));
+		expect(messages.length).toEqual(2);
+		expect(messages[1].media?.[0].media.media).toEqual("playable-mp4");
 	} finally {
 		globalThis.fetch = original;
 		deleteCachedMedia(url);

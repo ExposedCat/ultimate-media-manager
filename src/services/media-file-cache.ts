@@ -73,12 +73,47 @@ function removeEntry(key: string) {
 	}
 }
 
+const GLOBAL_TRACKING_PARAMS = new Set([
+	"fbclid",
+	"gclid",
+	"igsh",
+	"igshid",
+	"rpxt",
+	"is_from_webapp",
+	"sender_device",
+	"si",
+	"ref_src",
+	"ref_url",
+	"share_id",
+	"feature",
+]);
+
+const TWITTER_HOSTS = new Set([
+	"x.com",
+	"www.x.com",
+	"mobile.x.com",
+	"twitter.com",
+	"www.twitter.com",
+	"mobile.twitter.com",
+]);
+
 export function normalizeMediaCacheUrl(url: string) {
 	try {
 		const normalized = new URL(url.trim());
 		normalized.protocol = normalized.protocol.toLowerCase();
 		normalized.hostname = normalized.hostname.toLowerCase();
 		normalized.hash = "";
+		const isTwitter = TWITTER_HOSTS.has(normalized.hostname);
+		for (const key of [...normalized.searchParams.keys()]) {
+			const lower = key.toLowerCase();
+			if (
+				lower.startsWith("utm_") ||
+				GLOBAL_TRACKING_PARAMS.has(lower) ||
+				(isTwitter && (lower === "s" || lower === "t"))
+			) {
+				normalized.searchParams.delete(key);
+			}
+		}
 		normalized.searchParams.sort();
 
 		if (normalized.pathname !== "/" && normalized.pathname.endsWith("/")) {

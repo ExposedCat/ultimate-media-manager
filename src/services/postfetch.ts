@@ -3,9 +3,7 @@ import {
 	type MediaItem,
 	type PostMetadata,
 	type PostfetchResult,
-	type RemuxedVideo,
 	type TwitterExtra,
-	buildAudioSliderVideo,
 	downloadBlob,
 	postfetch,
 } from "@postfetch/core";
@@ -20,8 +18,10 @@ import {
 	bundle,
 } from "./media.ts";
 import type { MediaCacheScope } from "./media-file-cache.ts";
+import { TELEGRAM_MAX_UPLOAD_BYTES } from "./rich-media-upload.ts";
 import { slideshowDelay } from "./slideshow.ts";
-import { addSlideshowCounterVideo } from "./slideshow-counter.ts";
+import { buildSlideshowWithCounter } from "./slideshow-counter.ts";
+import { prepareDownloadedMp4 } from "./video-compress.ts";
 import { warpFetch } from "./warp.ts";
 
 export const POSTFETCH_MAX_BYTES = 50_000_000;
@@ -178,13 +178,8 @@ async function downloadSlideshow(
 	delay: number,
 	fetcher: typeof fetch | undefined,
 ): Promise<DownloadMediaFile> {
-	const rawBlob = await buildAudioSliderVideo(result.items, {
+	const video = await buildSlideshowWithCounter(result.items, {
 		...(fetcher ? { fetch: fetcher } : {}),
-		delay: delay * 1000,
-		ffmpegPath: APP_ENV.FFMPEG_PATH,
-	});
-	const video = await addSlideshowCounterVideo(rawBlob, {
-		slideCount: result.items.length - 1,
 		delaySeconds: delay,
 		ffmpegPath: APP_ENV.FFMPEG_PATH,
 	});
@@ -197,23 +192,6 @@ async function downloadSlideshow(
 		height: video.height,
 		mediaKind: "video",
 		thumbnail: video.thumbnail,
-		width: video.width,
-	};
-}
-
-async function toVideoFile(
-	video: RemuxedVideo,
-	filename: string,
-): Promise<DownloadMediaFile> {
-	return {
-		contentType: "video/mp4",
-		data: new Uint8Array(await video.blob.arrayBuffer()),
-		duration: video.duration,
-		extension: "mp4",
-		filename,
-		height: video.height,
-		mediaKind: "video",
-		thumbnail: new Uint8Array(await video.thumbnail.arrayBuffer()),
 		width: video.width,
 	};
 }
@@ -408,20 +386,31 @@ async function downloadItem(
 	fetcher: typeof fetch | undefined,
 ): Promise<DownloadMediaFile> {
 	const fetchOptions = fetcher ? { fetch: fetcher } : {};
-	if (item.mime === "video/mp4") {
-		return toVideoFile(
-			await downloadBlob(item, {
-				...fetchOptions,
-				ffmpegPath: APP_ENV.FFMPEG_PATH,
-				remux: true,
-			}),
-			item.filename,
-		);
-	}
 	const blob = await downloadBlob(item, fetchOptions);
+	const bytes = new Uint8Array(await blob.arrayBuffer());
+	if (item.mime === "video/mp4") {
+		const prepared = await prepareDownloadedMp4(bytes, {
+			ffmpegPath: APP_ENV.FFMPEG_PATH,
+			skipRemuxAboveBytes: TELEGRAM_MAX_UPLOAD_BYTES,
+		});
+		if (!prepared) {
+			throw new Error("MP4 remux or metadata extraction failed");
+		}
+		return {
+			contentType: "video/mp4",
+			data: prepared.data,
+			duration: prepared.duration,
+			extension: "mp4",
+			filename: item.filename,
+			height: prepared.height,
+			mediaKind: "video",
+			thumbnail: prepared.thumbnail,
+			width: prepared.width,
+		};
+	}
 	return {
 		contentType: item.mime,
-		data: new Uint8Array(await blob.arrayBuffer()),
+		data: bytes,
 		extension: extensionOf(item.filename),
 		filename: item.filename,
 		mediaKind: item.kind,

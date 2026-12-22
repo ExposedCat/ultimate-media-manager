@@ -13,8 +13,13 @@ import {
 	classifyMediaSendFailure,
 	isCachedMediaInvalid,
 } from "../services/failure.ts";
-import { resolveLinkMedia } from "../services/link-media.ts";
-import { deleteCachedMedia } from "../services/media-file-cache.ts";
+import { resolveDirectLinkMedia } from "../services/link-media.ts";
+import {
+	type MediaCacheScope,
+	deleteCachedMedia,
+	getCachedMediaFromRichMessage,
+	setCachedMedia,
+} from "../services/media-file-cache.ts";
 import { sendLinkPosts } from "../services/rich-message-send.ts";
 import {
 	type RichMediaItem,
@@ -30,11 +35,15 @@ type Context = Pick<
 	"chat" | "guestMessage" | "objects" | "i18n" | "api" | "db" | "telemetry"
 > &
 	Partial<Pick<DownloadContext, "from" | "me">>;
-type Selected = { url: string; data: RichMessageData<string> };
+type Selected = {
+	url: string;
+	data: RichMessageData;
+	cacheScope?: MediaCacheScope;
+};
 type PostNode = {
 	meta: PostCaptionMeta;
-	ownMedia: RichMediaItem<string>[];
-	linkPreviews: RichMediaItem<string>[];
+	ownMedia: RichMediaItem[];
+	linkPreviews: RichMediaItem[];
 	parentPost?: PostNode;
 	quotedPost?: PostNode;
 	comments: PostNode[];
@@ -47,7 +56,7 @@ export class UnconfirmedDelivery extends Error {}
 
 function unpackTree(
 	meta: PostCaptionMeta,
-	items: RichMediaItem<string>[],
+	items: RichMediaItem[],
 	start: number,
 	includeComments: boolean,
 	overrideOwnTotal?: number,
@@ -101,7 +110,7 @@ function unpackTree(
 
 function unpackPost(
 	meta: PostCaptionMeta,
-	media: RichMediaItem<string>[],
+	media: RichMediaItem[],
 ): PostNode {
 	const commentCount = (meta.comments ?? []).reduce(
 		(sum, child) => sum + twitterMediaCount(child, true),
@@ -133,9 +142,9 @@ function unpackPost(
 
 function packNode(node: PostNode): {
 	metadata: PostCaptionMeta;
-	media: RichMediaItem<string>[];
+	media: RichMediaItem[];
 } {
-	const media: RichMediaItem<string>[] = [];
+	const media: RichMediaItem[] = [];
 	let parentPost: PostCaptionMeta | undefined;
 	if (node.parentPost) {
 		const packed = packNode(node.parentPost);
@@ -374,14 +383,14 @@ export async function sendSelection(
 		const captionEnabled = responseCaptionEnabled(ctx, "twitter");
 		const customEmoji = ctx.chat?.type !== "channel";
 		const resolvedItems = new Array<
-			NonNullable<Awaited<ReturnType<typeof resolveLinkMedia>>>
+			NonNullable<Awaited<ReturnType<typeof resolveDirectLinkMedia>>>
 		>(request.posts.length);
 		let nextIndex = 0;
 		const worker = async () => {
 			while (nextIndex < request.posts.length) {
 				const index = nextIndex++;
 				const post = request.posts[index];
-				const resolved = await resolveLinkMedia(
+				const resolved = await resolveDirectLinkMedia(
 					ctx,
 					post.url,
 					useCache,
@@ -406,11 +415,13 @@ export async function sendSelection(
 			const post = request.posts[index];
 			const resolved = resolvedItems[index];
 			if (resolved.cached) cached.push(post.url);
-			browserAttachments ||= resolved.media.some((item) =>
-				item.media.startsWith("https://"),
+			browserAttachments ||= resolved.media.some(
+				(item) =>
+					typeof item.media === "string" && item.media.startsWith("https://"),
 			);
 			posts.push({
 				url: post.url,
+				cacheScope: resolved.cacheScope,
 				data: {
 					sourceType: "twitter",
 					baseHtml: "",
@@ -465,7 +476,7 @@ export async function sendSelection(
 			}),
 		]);
 		try {
-			await sendLinkPosts(
+			const sentMessage = await sendLinkPosts(
 				hydrated,
 				(message) =>
 					ctx.api.sendRichMessage(
@@ -474,6 +485,16 @@ export async function sendSelection(
 					),
 				hydrated.some((data) => Boolean(data.metadata?.comments?.length)),
 			);
+			if (posts.length === 1 && cached.length === 0) {
+				const uploaded = getCachedMediaFromRichMessage(sentMessage);
+				if (uploaded) {
+					setCachedMedia(
+						posts[0].url,
+						{ ...uploaded, metadata: posts[0].data.metadata ?? undefined },
+						posts[0].cacheScope,
+					);
+				}
+			}
 			await notice?.commit();
 			return;
 		} catch (error) {
