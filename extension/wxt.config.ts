@@ -9,10 +9,10 @@ export default defineConfig({
 		return {
 			name: "Stash",
 			description:
-				"Share X posts to your Telegram chats with Ultimate Media Manager.",
-			permissions: ["cookies"],
+				"Share X posts and YouTube Shorts to your Telegram chats, with screen time limits.",
+			permissions: ["cookies", "storage"],
 			host_permissions: [`${url.protocol}//${url.hostname}/*`],
-			action: { default_title: "Stash account" },
+			action: { default_title: "Stash" },
 			icons: { 128: "icon.png" },
 			browser_specific_settings: {
 				gecko: {

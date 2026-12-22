@@ -614,3 +614,51 @@ test("Stash flattens linear chains, indents only on branches, and uses one foote
 			deleteCachedMedia(link);
 	}
 });
+
+test("Stash sends single and multiple YouTube Shorts with YouTube attribution", async () => {
+	const shortA = "https://www.youtube.com/shorts/abcDEF12345";
+	const shortB = "https://www.youtube.com/shorts/xyzUVW67890";
+	setCachedMedia(shortA, {
+		kind: "video",
+		fileId: "yt-short-a",
+		metadata: { text: "First short caption" },
+	});
+	setCachedMedia(shortB, {
+		kind: "video",
+		fileId: "yt-short-b",
+		metadata: { text: "Second short caption" },
+	});
+	const messages: InputRichMessage[] = [];
+	const ctx = context((_id, message) => {
+		messages.push(message);
+		return {};
+	});
+	try {
+		await sendSelection(ctx, user, share([{ url: shortA }]));
+		expect(messages.length).toEqual(1);
+		expect(messages[0].html ?? "").toContain("this short");
+		expect(messages[0].html ?? "").toContain("First short caption");
+		expect(messages[0].media?.map((m) => m.media.media)).toEqual([
+			"yt-short-a",
+		]);
+
+		await sendSelection(
+			ctx,
+			user,
+			share([{ url: shortA }, { url: shortB }]),
+		);
+		expect(messages.length).toEqual(2);
+		expect(messages[1].html ?? "").toContain("First short caption");
+		expect(messages[1].html ?? "").toContain("Second short caption");
+		expect(messages[1].html ?? "").toContain(
+			`<a href="tg://user?id=8">Scout</a> shared 2 shorts (<a href="${shortA}">1</a>, <a href="${shortB}">2</a>)`,
+		);
+		expect(messages[1].media?.map((m) => m.media.media)).toEqual([
+			"yt-short-a",
+			"yt-short-b",
+		]);
+	} finally {
+		deleteCachedMedia(shortA);
+		deleteCachedMedia(shortB);
+	}
+});

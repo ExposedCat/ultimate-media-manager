@@ -11,7 +11,13 @@ export type ShareRequest = {
 };
 
 export const shareId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const postUrl = /^https:\/\/x\.com\/(\w{1,15}|i\/web)\/status\/(\d{1,20})$/;
+const xPostUrl = /^https:\/\/x\.com\/(\w{1,15}|i\/web)\/status\/(\d{1,20})$/;
+const ytShortUrl =
+	/^https:\/\/(?:(?:www|m)\.)?youtube\.com\/shorts\/([A-Za-z0-9_-]{11})\/?$/;
+
+export function stashSourceType(url: string): "twitter" | "youtube" {
+	return ytShortUrl.test(url) ? "youtube" : "twitter";
+}
 
 function validMedia(src: unknown): src is string {
 	if (typeof src !== "string" || src.length > 2048 || /[\s\\#]/.test(src))
@@ -54,25 +60,43 @@ export function parseShare(value: unknown): ShareRequest | null {
 	for (const item of items) {
 		if (!item || typeof item !== "object") return null;
 		const { url, media = [], hasVideo = false } = item;
-		const match = typeof url === "string" && postUrl.exec(url);
-		if (!match) return null;
-		if (
-			typeof hasVideo !== "boolean" ||
-			!Array.isArray(media) ||
-			media.length > 4 ||
-			!media.every(validMedia)
-		)
-			return null;
-		if (!selection.has(match[2]))
-			selection.set(match[2], {
-				url,
-				hasVideo:
-					hasVideo ||
-					media.some(
-						(src: string) => !src.startsWith("https://pbs.twimg.com/media/"),
-					),
-				media,
-			});
+		if (typeof url !== "string" || typeof hasVideo !== "boolean") return null;
+		if (!Array.isArray(media) || media.length > 4) return null;
+
+		const xMatch = xPostUrl.exec(url);
+		if (xMatch) {
+			if (!media.every(validMedia)) return null;
+			const key = `x:${xMatch[2]}`;
+			if (!selection.has(key)) {
+				selection.set(key, {
+					url,
+					hasVideo:
+						hasVideo ||
+						media.some(
+							(src: string) =>
+								!src.startsWith("https://pbs.twimg.com/media/"),
+						),
+					media,
+				});
+			}
+			continue;
+		}
+
+		const ytMatch = ytShortUrl.exec(url);
+		if (ytMatch) {
+			if (media.length > 0) return null;
+			const key = `yt:${ytMatch[1]}`;
+			if (!selection.has(key)) {
+				selection.set(key, {
+					url: `https://www.youtube.com/shorts/${ytMatch[1]}`,
+					hasVideo: true,
+					media: [],
+				});
+			}
+			continue;
+		}
+
+		return null;
 	}
 	return { id, chatId, posts: [...selection.values()] };
 }

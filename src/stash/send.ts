@@ -28,7 +28,7 @@ import {
 } from "../services/rich-message.ts";
 import type { DownloadContext } from "../types/context.ts";
 import type { StashAccount } from "./auth.ts";
-import type { ShareRequest } from "./selection.ts";
+import { type ShareRequest, stashSourceType } from "./selection.ts";
 
 type Context = Pick<
 	DownloadContext,
@@ -263,9 +263,11 @@ function flattenChain(
 function groupSelection(posts: Selected[]): Selected[] {
 	if (posts.length <= 1) return posts;
 	const entries: TreeEntry[] = posts.map((post) => {
-		const source = post.data.metadata
-			? unpackPost(post.data.metadata, post.data.media)
-			: undefined;
+		const isTwitter = post.data.sourceType === "twitter";
+		const source =
+			isTwitter && post.data.metadata
+				? unpackPost(post.data.metadata, post.data.media)
+				: undefined;
 		const own: PostNode | undefined = source
 			? {
 					meta: { ...source.meta },
@@ -275,7 +277,9 @@ function groupSelection(posts: Selected[]): Selected[] {
 				}
 			: undefined;
 		return {
-			id: post.data.metadata?.postId ?? post.url.split("/").at(-1),
+			id: isTwitter
+				? (post.data.metadata?.postId ?? post.url.split("/").at(-1))
+				: undefined,
 			post,
 			source,
 			own,
@@ -380,7 +384,6 @@ export async function sendSelection(
 	request: ShareRequest,
 ) {
 	for (const useCache of [true, false]) {
-		const captionEnabled = responseCaptionEnabled(ctx, "twitter");
 		const customEmoji = ctx.chat?.type !== "channel";
 		const resolvedItems = new Array<
 			NonNullable<Awaited<ReturnType<typeof resolveDirectLinkMedia>>>
@@ -390,15 +393,16 @@ export async function sendSelection(
 			while (nextIndex < request.posts.length) {
 				const index = nextIndex++;
 				const post = request.posts[index];
+				const sourceType = stashSourceType(post.url);
 				const resolved = await resolveDirectLinkMedia(
 					ctx,
 					post.url,
 					useCache,
-					useCache ? post.media : undefined,
+					useCache && sourceType === "twitter" ? post.media : undefined,
 					post.hasVideo,
 				);
 				if (!resolved)
-					throw new Error("Could not resolve the selected X post");
+					throw new Error("Could not resolve the selected post");
 				resolvedItems[index] = resolved;
 			}
 		};
@@ -414,6 +418,7 @@ export async function sendSelection(
 		for (let index = 0; index < request.posts.length; index++) {
 			const post = request.posts[index];
 			const resolved = resolvedItems[index];
+			const sourceType = stashSourceType(post.url);
 			if (resolved.cached) cached.push(post.url);
 			browserAttachments ||= resolved.media.some(
 				(item) =>
@@ -423,9 +428,9 @@ export async function sendSelection(
 				url: post.url,
 				cacheScope: resolved.cacheScope,
 				data: {
-					sourceType: "twitter",
+					sourceType,
 					baseHtml: "",
-					captionEnabled,
+					captionEnabled: responseCaptionEnabled(ctx, sourceType),
 					customEmoji,
 					metadata: resolved.metadata,
 					media: [...resolved.media],
@@ -435,18 +440,20 @@ export async function sendSelection(
 		const roots = groupSelection(posts);
 		if (roots.length === 1) {
 			const { url, data } = roots[0];
+			const sourceType = data.sourceType;
 			const attribution = {
-				sourceType: "twitter" as const,
+				sourceType,
 				url,
 				userId: account.id,
 				userName: account.name,
 			};
-			const parentMedia = data.metadata?.parentPost
-				? twitterMediaCount(data.metadata.parentPost)
-				: 0;
+			const parentMedia =
+				sourceType === "twitter" && data.metadata?.parentPost
+					? twitterMediaCount(data.metadata.parentPost)
+					: 0;
 			const first = data.media[parentMedia]?.kind;
 			const kind = attributionMediaKind(
-				"twitter",
+				sourceType,
 				data.media.length > 1 ? "images" : (first ?? null),
 				first,
 				data.metadata,
@@ -460,7 +467,10 @@ export async function sendSelection(
 			const links = roots
 				.map(({ url }, index) => `<a href="${escapeHtml(url)}">${index + 1}</a>`)
 				.join(", ");
-			const credit = `${userLink} shared ${roots.length} posts (${links})`;
+			const noun = roots.every(({ data }) => data.sourceType === "youtube")
+				? "shorts"
+				: "posts";
+			const credit = `${userLink} shared ${roots.length} ${noun} (${links})`;
 			const last = roots[roots.length - 1].data;
 			last.baseHtml = credit;
 			last.baseHtmlWithoutComments = credit;

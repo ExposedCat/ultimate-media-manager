@@ -32,6 +32,45 @@ test("Stash validates attachments and preserves selection order from current and
 	]) {
 		expect(parseShare({ ...request, posts: [{ url: first, media: [src] }] })).toEqual(null);
 	}
+
+	const shortsShare = parseShare({
+		...request,
+		posts: [
+			{ url: "https://youtube.com/shorts/dQw4w9WgXcQ/" },
+			{ url: "https://m.youtube.com/shorts/dQw4w9WgXcQ" },
+			{ url: "https://www.youtube.com/shorts/abcDEF_12-3", hasVideo: true },
+		],
+	});
+	assert(shortsShare);
+	expect(shortsShare.posts).toEqual([
+		{
+			url: "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+			hasVideo: true,
+			media: [],
+		},
+		{
+			url: "https://www.youtube.com/shorts/abcDEF_12-3",
+			hasVideo: true,
+			media: [],
+		},
+	]);
+	expect(
+		parseShare({
+			...request,
+			posts: [
+				{
+					url: "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+					media: ["https://pbs.twimg.com/media/photo.jpg"],
+				},
+			],
+		}),
+	).toEqual(null);
+	expect(
+		parseShare({
+			...request,
+			posts: [{ url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }],
+		}),
+	).toEqual(null);
 });
 
 test("Stash coalesces chat discovery per account and checks current access on send", async () => {

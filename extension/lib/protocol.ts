@@ -1,3 +1,9 @@
+import type {
+	ScreenTimeSettings,
+	ScreenTimeSite,
+	ScreenTimeState,
+} from "./screentime";
+
 export type Chat = { id: number; name: string; avatar?: string };
 export type StashedPost = {
 	url: string;
@@ -22,6 +28,10 @@ export type RequestPayloads = {
 	share: ShareRequest;
 	queue: undefined;
 	dismiss: { id: string };
+	"screentime:get": undefined;
+	"screentime:tick": { site: ScreenTimeSite; deltaMs: number };
+	"screentime:set": ScreenTimeSettings;
+	"screentime:snooze": { site: ScreenTimeSite; minutes?: number };
 };
 
 export type ResponsePayloads = {
@@ -30,6 +40,10 @@ export type ResponsePayloads = {
 	share: { posts: SharedPost[] };
 	queue: QueueStatus;
 	dismiss: null;
+	"screentime:get": ScreenTimeState;
+	"screentime:tick": ScreenTimeState;
+	"screentime:set": ScreenTimeState;
+	"screentime:snooze": ScreenTimeState;
 };
 
 export type ExtensionRequest<

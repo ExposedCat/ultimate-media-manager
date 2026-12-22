@@ -1,0 +1,225 @@
+:root {
+	color-scheme: dark;
+	font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+		sans-serif;
+	background: #07070e;
+	color: #f9f8ff;
+}
+* {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+	width: 332px;
+	padding: 14px;
+	background:
+		radial-gradient(ellipse at 85% 0%, rgba(102, 123, 210, 0.28), transparent 55%),
+		radial-gradient(ellipse at 10% 100%, rgba(164, 50, 110, 0.22), transparent 55%),
+		#07070e;
+	display: grid;
+	gap: 12px;
+}
+.top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+.brand {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.logo {
+	width: 28px;
+	height: 28px;
+	border-radius: 9px;
+	display: grid;
+	place-items: center;
+	background: linear-gradient(140deg, #667bd2, #7548ac 58%, #b34e7d);
+	color: #fff;
+}
+.logo svg {
+	width: 15px;
+	height: 15px;
+}
+.title {
+	font-size: 15px;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+}
+.account-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 6px 11px;
+	border-radius: 999px;
+	border: 1px solid rgba(228, 215, 255, 0.24);
+	background: rgba(228, 215, 255, 0.08);
+	color: #eef7ff;
+	font: 600 12px / 1 inherit;
+	cursor: pointer;
+	transition: background-color 0.15s ease;
+}
+.account-btn:hover {
+	background: rgba(228, 215, 255, 0.18);
+}
+.account-btn svg {
+	width: 12px;
+	height: 12px;
+}
+.cards {
+	display: grid;
+	gap: 10px;
+}
+.card {
+	display: grid;
+	gap: 10px;
+	padding: 12px;
+	border-radius: 16px;
+	border: 1px solid rgba(228, 215, 255, 0.14);
+	background: rgba(18, 18, 30, 0.8);
+}
+.card-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+.site-meta {
+	display: grid;
+	gap: 2px;
+}
+.site-name {
+	font-size: 13.5px;
+	font-weight: 650;
+}
+.site-usage {
+	font-size: 12px;
+	color: #b7adc9;
+	font-variant-numeric: tabular-nums;
+}
+.site-usage[data-blocked] {
+	color: #fda4af;
+}
+.switch {
+	position: relative;
+	width: 40px;
+	height: 22px;
+	flex: none;
+}
+.switch input {
+	position: absolute;
+	opacity: 0;
+	inset: 0;
+	margin: 0;
+	cursor: pointer;
+}
+.slider {
+	position: absolute;
+	inset: 0;
+	border-radius: 999px;
+	background: rgba(228, 215, 255, 0.18);
+	transition: background-color 0.16s ease;
+	pointer-events: none;
+}
+.slider::before {
+	content: "";
+	position: absolute;
+	top: 3px;
+	left: 3px;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: #f9f8ff;
+	transition: transform 0.16s ease;
+}
+.switch input:checked + .slider {
+	background: #667bd2;
+}
+.switch input:checked + .slider::before {
+	transform: translateX(18px);
+}
+.switch input:focus-visible + .slider {
+	outline: 2px solid #d7edff;
+	outline-offset: 2px;
+}
+.bar {
+	height: 5px;
+	border-radius: 999px;
+	background: rgba(228, 215, 255, 0.12);
+	overflow: hidden;
+}
+.bar-fill {
+	height: 100%;
+	width: 0;
+	border-radius: inherit;
+	background: linear-gradient(90deg, #667bd2, #a78bfa);
+	transition: width 0.2s ease, background-color 0.2s ease;
+}
+.bar-fill[data-level="warn"] {
+	background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
+.bar-fill[data-level="blocked"] {
+	background: linear-gradient(90deg, #e11d48, #fb7185);
+}
+.controls {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+}
+.controls[hidden] {
+	display: none;
+}
+.presets {
+	display: flex;
+	gap: 4px;
+}
+.preset {
+	padding: 5px 8px;
+	border-radius: 999px;
+	border: 1px solid rgba(228, 215, 255, 0.16);
+	background: transparent;
+	color: #d2c8e3;
+	font: 600 11.5px / 1 inherit;
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+	transition: background-color 0.14s ease, border-color 0.14s ease,
+		color 0.14s ease;
+}
+.preset:hover {
+	background: rgba(228, 215, 255, 0.12);
+}
+.preset[aria-pressed="true"] {
+	color: #071024;
+	background: #d7edff;
+	border-color: #eef7ff;
+}
+.custom {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: #b7adc9;
+	font-size: 11.5px;
+}
+.custom input {
+	width: 52px;
+	padding: 4px 6px;
+	border-radius: 8px;
+	border: 1px solid rgba(228, 215, 255, 0.2);
+	background: rgba(7, 7, 14, 0.8);
+	color: #f9f8ff;
+	font: 600 12px / 1 inherit;
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+}
+.custom input:focus-visible {
+	outline: 2px solid #d7edff;
+	outline-offset: 1px;
+}
+.foot {
+	font-size: 11px;
+	color: #8f84a6;
+	text-align: center;
+}
