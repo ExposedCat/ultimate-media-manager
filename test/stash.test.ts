@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { openDatabase } from "../src/config/database.ts";
 import { DEFAULT_SETTINGS } from "../src/services/chat.ts";
 import { StashChats } from "../src/stash/chats.ts";
-import { parseShare } from "../src/stash/selection.ts";
+import { parseShare, stashSourceType } from "../src/stash/selection.ts";
+import { platformPost } from "../extension/lib/platform-urls.ts";
 import type { Bot } from "../src/types/telegram.ts";
 
 const request = { id: crypto.randomUUID(), chatId: -101 };
@@ -68,9 +69,41 @@ test("Stash validates attachments and preserves selection order from current and
 	expect(
 		parseShare({
 			...request,
-			posts: [{ url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }],
+			posts: [{ url: "https://example.com/not-a-supported-platform" }],
 		}),
 	).toEqual(null);
+
+	const multiPlatform = parseShare({
+		...request,
+		posts: [
+			{ url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123&t=42" },
+			{ url: "https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=abc" },
+			{ url: "https://www.instagram.com/reel/DZ0ixNxtvYq/" },
+			{ url: "https://www.tiktok.com/@user/video/7644800250938510606" },
+			{ url: "https://www.reddit.com/r/pics/comments/1xchebs/title/" },
+			{ url: "https://bsky.app/profile/bsky.app/post/3n4xmoj7k2c26" },
+			{ url: "https://clips.twitch.tv/ObliviousObservantDunlinRalpherZ" },
+			{ url: "https://vimeo.com/22439234" },
+			{ url: "https://coub.com/view/aez9a0umz3" },
+			{ url: "https://streamable.com/moo" },
+			{ url: "https://www.redgifs.com/watch/coolclip" },
+			{ url: "https://imgur.com/gallery/Ui84tSw" },
+			{ url: "https://soundcloud.com/forss/flickermood" },
+			{ url: "https://open.spotify.com/track/1MNoaPv7HGoYbZfeAbzPVZ" },
+		],
+	});
+	assert(multiPlatform);
+	expect(multiPlatform.posts).toHaveLength(14);
+	expect(multiPlatform.posts[0].url).toEqual("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+	expect(multiPlatform.posts[1].url).toEqual("https://music.youtube.com/watch?v=dQw4w9WgXcQ");
+	expect(stashSourceType(multiPlatform.posts[0].url)).toEqual("youtubeVideo");
+	expect(stashSourceType(multiPlatform.posts[1].url)).toEqual("youtubeMusic");
+	expect(stashSourceType(multiPlatform.posts[5].url)).toEqual("bluesky");
+	expect(stashSourceType(multiPlatform.posts[6].url)).toEqual("twitch");
+	expect(platformPost("https://bsky.app/profile/bsky.app/post/3n4xmoj7k2c26")?.id).toEqual("bsky:bsky.app:3n4xmoj7k2c26");
+	expect(platformPost("https://www.reddit.com/r/pics/comments/1xchebs/title/")?.id).toEqual("rd:1xchebs");
+	expect(platformPost("https://www.instagram.com/reel/DZ0ixNxtvYq/")?.id).toEqual("ig:DZ0ixNxtvYq");
+	expect(platformPost("https://vimeo.com/22439234")?.id).toEqual("vm:22439234");
 });
 
 test("Stash coalesces chat discovery per account and checks current access on send", async () => {

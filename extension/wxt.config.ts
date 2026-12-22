@@ -9,7 +9,7 @@ export default defineConfig({
 		return {
 			name: "Stash",
 			description:
-				"Share X posts and YouTube Shorts to your Telegram chats, with screen time limits.",
+				"Share posts, videos, clips, and tracks from 18 platforms to your Telegram chats, with screen time limits.",
 			permissions: ["cookies", "storage"],
 			host_permissions: [`${url.protocol}//${url.hostname}/*`],
 			action: { default_title: "Stash" },

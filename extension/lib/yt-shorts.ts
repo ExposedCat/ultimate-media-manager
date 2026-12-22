@@ -1,17 +1,19 @@
 import type { StashedPost } from "./protocol";
 
-export type YtShort = { id: string; url: string };
+export type YtShort = { id: string; url: string; kind: "short" | "video" | "music" };
 export type YtShortTarget = YtShort & {
 	element: HTMLElement;
 	toolbar?: HTMLElement;
 	before?: Element;
 	quote: boolean;
 	label: string;
-	buttonStyle: "yt-short";
+	buttonStyle: "yt-short" | "page-fab";
 };
 
 const SHORTS_PATH = /^\/shorts\/([A-Za-z0-9_-]{11})(?:\/|$)/;
+const YT_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const YT_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com"]);
+const YT_MUSIC_HOST = "music.youtube.com";
 
 export function ytShort(href: string | null | undefined): YtShort | undefined {
 	if (!href) return;
@@ -23,6 +25,29 @@ export function ytShort(href: string | null | undefined): YtShort | undefined {
 		return {
 			id: `yt:${match[1]}`,
 			url: `https://www.youtube.com/shorts/${match[1]}`,
+			kind: "short",
+		};
+	} catch {
+		return;
+	}
+}
+
+export function ytPost(href: string | null | undefined): YtShort | undefined {
+	const short = ytShort(href);
+	if (short) return short;
+	if (!href) return;
+	try {
+		const url = new URL(href, "https://www.youtube.com");
+		if (url.protocol !== "https:") return;
+		const isMusic = url.host === YT_MUSIC_HOST;
+		if (!isMusic && !YT_HOSTS.has(url.host)) return;
+		if (url.pathname !== "/watch") return;
+		const v = url.searchParams.get("v");
+		if (!v || !YT_VIDEO_ID.test(v)) return;
+		return {
+			id: `${isMusic ? "ytm" : "ytv"}:${v}`,
+			url: `https://${isMusic ? YT_MUSIC_HOST : "www.youtube.com"}/watch?v=${v}`,
+			kind: isMusic ? "music" : "video",
 		};
 	} catch {
 		return;
@@ -31,6 +56,10 @@ export function ytShort(href: string | null | undefined): YtShort | undefined {
 
 export function isYtShortsPage(href = location.href): boolean {
 	return Boolean(ytShort(href));
+}
+
+export function isYtStashPage(href = location.href): boolean {
+	return Boolean(ytPost(href));
 }
 
 function shortIdFromElement(element: HTMLElement): YtShort | undefined {
@@ -48,6 +77,7 @@ function shortIdFromElement(element: HTMLElement): YtShort | undefined {
 			return {
 				id: `yt:${match[1]}`,
 				url: `https://www.youtube.com/shorts/${match[1]}`,
+				kind: "short",
 			};
 		}
 	}
@@ -87,8 +117,22 @@ function findActionBar(
 export function ytShortTargets(
 	reuse?: ReadonlyMap<HTMLElement, YtShortTarget>,
 ): YtShortTarget[] {
-	const current = ytShort(location.href);
+	const current = ytPost(location.href);
 	if (!current) return [];
+	if (current.kind !== "short") {
+		const hostEl = document.body;
+		const cached = reuse?.get(hostEl);
+		if (cached && cached.id === current.id) return [cached];
+		return [
+			{
+				...current,
+				element: hostEl,
+				quote: false,
+				label: current.kind === "music" ? "Stash song" : "Stash video",
+				buttonStyle: "page-fab",
+			},
+		];
+	}
 
 	const targets: YtShortTarget[] = [];
 	const seen = new Set<HTMLElement>();
@@ -156,7 +200,7 @@ export function ytShortTargets(
 export function snapshotYtShort(target: YtShortTarget): StashedPost {
 	return {
 		url: target.url,
-		hasVideo: true,
+		hasVideo: target.kind === "short",
 		media: [],
 	};
 }

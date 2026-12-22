@@ -186,7 +186,7 @@ export async function createStashHandler(
 					const input = parseShare(await smallJson(request));
 					if (!input)
 						return json(
-							{ message: "Choose a chat and up to 20 X posts or YouTube Shorts." },
+							{ message: "Choose a chat and up to 20 supported posts." },
 							400,
 						);
 					const { posts, status } = await shares.start(account, input);

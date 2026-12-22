@@ -2,6 +2,7 @@ import { YT_PAGES } from "../lib/settings";
 import { mountStashController } from "../lib/stash-controller";
 import {
 	isYtShortsPage,
+	isYtStashPage,
 	snapshotYtShort,
 	ytShortTargets,
 } from "../lib/yt-shorts";
@@ -13,7 +14,8 @@ export default defineContentScript({
 	main(ctx) {
 		mountStashController(ctx, {
 			site: "shorts",
-			isActivePage: () => isYtShortsPage(),
+			isActivePage: () => isYtStashPage(),
+			isScreenTimeActive: () => isYtShortsPage(),
 			findTargets: ytShortTargets,
 			snapshot: snapshotYtShort,
 			dirtyCardSelector: "ytd-reel-video-renderer, reel-item-view-model",

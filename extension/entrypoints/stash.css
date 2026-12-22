@@ -100,3 +100,31 @@
 	color: #3ea6ff;
 	background: rgba(15, 15, 15, 0.88);
 }
+.ummr-stash-button[data-page-fab] {
+	position: fixed;
+	inset-inline-end: 20px;
+	inset-block-end: 82px;
+	z-index: 2147483640;
+	width: auto;
+	height: 40px;
+	padding: 0 14px;
+	gap: 7px;
+	border: 1px solid rgba(255, 255, 255, 0.16);
+	border-radius: 999px;
+	color: #f5f5f5;
+	background: rgba(18, 18, 22, 0.84);
+	backdrop-filter: blur(12px);
+	box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+	font: 600 13px / 1 system-ui, -apple-system, sans-serif;
+	transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.ummr-stash-button[data-page-fab]:hover {
+	color: #fff;
+	background: rgba(28, 28, 34, 0.94);
+	transform: translateY(-1px);
+}
+.ummr-stash-button[data-page-fab][aria-pressed="true"] {
+	color: #0b0b0f;
+	background: #f5f5f5;
+	border-color: #f5f5f5;
+}

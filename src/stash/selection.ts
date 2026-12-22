@@ -1,3 +1,8 @@
+import {
+	type SourceType,
+	matchDownloadCommandInput,
+} from "../services/sources.ts";
+
 type SelectedPost = {
 	url: string;
 	hasVideo: boolean;
@@ -14,9 +19,12 @@ export const shareId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const xPostUrl = /^https:\/\/x\.com\/(\w{1,15}|i\/web)\/status\/(\d{1,20})$/;
 const ytShortUrl =
 	/^https:\/\/(?:(?:www|m)\.)?youtube\.com\/shorts\/([A-Za-z0-9_-]{11})\/?$/;
+const ytVideoId = /^[A-Za-z0-9_-]{11}$/;
 
-export function stashSourceType(url: string): "twitter" | "youtube" {
-	return ytShortUrl.test(url) ? "youtube" : "twitter";
+export function stashSourceType(url: string): SourceType {
+	if (xPostUrl.test(url)) return "twitter";
+	if (ytShortUrl.test(url)) return "youtube";
+	return matchDownloadCommandInput(url).type ?? "twitter";
 }
 
 function validMedia(src: unknown): src is string {
@@ -34,6 +42,33 @@ function validMedia(src: unknown): src is string {
 		);
 	} catch {
 		return false;
+	}
+}
+
+function normalizeGenericUrl(
+	raw: string,
+	type: SourceType,
+): { key: string; url: string } | null {
+	if (raw.length > 2048 || /[\s\\]/.test(raw)) return null;
+	try {
+		const parsed = new URL(raw);
+		if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+			return null;
+		}
+		parsed.hash = "";
+		if (type === "youtubeVideo" || type === "youtubeMusic") {
+			const id = parsed.searchParams.get("v");
+			if (id && ytVideoId.test(id)) {
+				const host =
+					type === "youtubeMusic" ? "music.youtube.com" : "www.youtube.com";
+				const canonical = `https://${host}/watch?v=${id}`;
+				return { key: `${type}:${id}`, url: canonical };
+			}
+		}
+		const canonical = parsed.href;
+		return { key: `${type}:${canonical}`, url: canonical };
+	} catch {
+		return null;
 	}
 }
 
@@ -96,7 +131,17 @@ export function parseShare(value: unknown): ShareRequest | null {
 			continue;
 		}
 
-		return null;
+		const matched = matchDownloadCommandInput(url);
+		if (!matched.type || media.length > 0) return null;
+		const normalized = normalizeGenericUrl(url, matched.type);
+		if (!normalized) return null;
+		if (!selection.has(normalized.key)) {
+			selection.set(normalized.key, {
+				url: normalized.url,
+				hasVideo,
+				media: [],
+			});
+		}
 	}
 	return { id, chatId, posts: [...selection.values()] };
 }

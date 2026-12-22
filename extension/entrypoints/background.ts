@@ -11,16 +11,13 @@ import {
 	normalizeScreenTimeUsage,
 	todayDateKey,
 } from "../lib/screentime";
-import { DEFAULT_ORIGIN } from "../lib/settings";
+import { ALLOWED_PAGE_SENDER, DEFAULT_ORIGIN } from "../lib/settings";
 
 function tabCookieStore(tab: object | undefined) {
 	return tab && "cookieStoreId" in tab && typeof tab.cookieStoreId === "string"
 		? tab.cookieStoreId
 		: undefined;
 }
-
-const ALLOWED_PAGE_SENDER =
-	/^https:\/\/(?:(?:www\.)?x\.com|(?:www\.|m\.)?youtube\.com)\//;
 
 export default defineBackground(() => {
 	const origin = new URL(import.meta.env.WXT_STASH_ORIGIN || DEFAULT_ORIGIN)

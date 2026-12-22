@@ -14,8 +14,9 @@ import type {
 import type { ScreenTimeSite } from "./screentime";
 import { mountScreenTimeGuard } from "./screentime-guard";
 import { MAX_SELECTION } from "./settings";
+import { platformPost } from "./platform-urls";
 import { xPost } from "./x-posts";
-import { ytShort } from "./yt-shorts";
+import { ytPost } from "./yt-shorts";
 
 export type StashTarget = {
 	id: string;
@@ -25,12 +26,13 @@ export type StashTarget = {
 	before?: Element;
 	quote: boolean;
 	label?: string;
-	buttonStyle?: "x" | "yt-short";
+	buttonStyle?: "x" | "yt-short" | "floating" | "page-fab";
 };
 
 export type StashAdapter<T extends StashTarget = StashTarget> = {
-	site: ScreenTimeSite;
+	site?: ScreenTimeSite;
 	isActivePage: () => boolean;
+	isScreenTimeActive?: () => boolean;
 	findTargets: (reuse?: ReadonlyMap<HTMLElement, T>) => T[];
 	snapshot: (target: T) => StashedPost;
 	dirtyCardSelector: string;
@@ -86,7 +88,7 @@ function initials(name: string) {
 }
 
 function parseRestoredId(url: string): string | undefined {
-	return xPost(url)?.id ?? ytShort(url)?.id;
+	return xPost(url)?.id ?? ytPost(url)?.id ?? platformPost(url)?.id;
 }
 
 export function mountStashController<T extends StashTarget>(
@@ -115,11 +117,13 @@ export function mountStashController<T extends StashTarget>(
 	let action: { label: string; run: () => void } | undefined;
 	let buttonAction: (() => void) | undefined;
 
-	const screenTime = mountScreenTimeGuard(
-		ctx,
-		adapter.site,
-		adapter.isActivePage,
-	);
+	const screenTime = adapter.site
+		? mountScreenTimeGuard(
+				ctx,
+				adapter.site,
+				adapter.isScreenTimeActive ?? adapter.isActivePage,
+			)
+		: undefined;
 
 	const host = document.createElement("ummr-stash");
 	host.hidden = true;
@@ -472,13 +476,16 @@ export function mountStashController<T extends StashTarget>(
 			if (buttonStyle === "yt-short" && toolbar) {
 				control.setAttribute("data-yt-short", "");
 				control.innerHTML = `<span class="ummr-yt-circle">${stashIcon}</span><span class="ummr-yt-label">Stash</span>`;
+			} else if (buttonStyle === "page-fab") {
+				control.setAttribute("data-page-fab", "");
+				control.innerHTML = `${stashIcon}<span>Stash</span>`;
 			} else {
 				control.innerHTML = stashIcon;
 			}
 			control.toggleAttribute("data-quote", quote);
-			if (!toolbar) {
+			if (!toolbar && buttonStyle !== "page-fab") {
 				control.setAttribute("data-corner", "");
-				if (buttonStyle === "yt-short") {
+				if (buttonStyle === "yt-short" || buttonStyle === "floating") {
 					control.setAttribute("data-yt-corner", "");
 				}
 				if (getComputedStyle(element).position === "static")
@@ -555,7 +562,7 @@ export function mountStashController<T extends StashTarget>(
 	const stopRoute = adapter.onRouteChange?.(() => {
 		dirtyElements.clear();
 		for (const element of buttons.keys()) dirtyElements.add(element);
-		screenTime.notifyRouteChange();
+		screenTime?.notifyRouteChange();
 		if (adapter.isActivePage()) {
 			void syncQueue();
 		}
