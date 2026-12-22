@@ -13,7 +13,6 @@ import {
 	type MicroblogSourceType,
 	type SourceType,
 	isMicroblogSource,
-	supportsComments,
 } from "./sources.ts";
 
 export type RichMediaKind = "image" | "video" | "audio";
@@ -113,7 +112,7 @@ function buildRichHtml(data: RichMessageData, mediaTags: string[]) {
 	const customEmoji = data.customEmoji ?? true;
 	const senderCredit = buildSenderCredit(sourceType, baseHtml, customEmoji);
 	const isMicroblog = isMicroblogSource(sourceType);
-	if (isMicroblog || (supportsComments(sourceType) && metadata?.comments?.length)) {
+	if (isMicroblog || Boolean(metadata?.comments?.length)) {
 		const postMediaCount = mediaTags.length - commentMediaCount(data);
 		const postMedia = mediaTags.slice(0, postMediaCount);
 		const postContent =
@@ -663,9 +662,10 @@ function commentItemMediaCount(
 }
 
 function commentMediaCount<T>(data: RichMessageData<T>): number {
-	if (!supportsComments(data.sourceType)) return 0;
+	const comments = data.metadata?.comments;
+	if (!comments?.length) return 0;
 	const platform = data.sourceType;
-	return (data.metadata?.comments ?? []).reduce(
+	return comments.reduce(
 		(sum, comment) => sum + commentItemMediaCount(comment, platform),
 		0,
 	);
@@ -710,7 +710,7 @@ function buildComments(
 			: platform === "reddit"
 				? buildRedditComment(comment, media)
 				: buildPlatformComment(comment, media, platform, customEmoji);
-	if (expandComments && microblog) {
+	if (expandComments) {
 		return entries.map(renderEntry).filter(Boolean).join("\n");
 	}
 	const sections = commentSections(entries, ({ comment }) =>
@@ -730,8 +730,7 @@ export function selectRichMessageComments<T>(
 	data: RichMessageData<T>,
 	limit = Number.POSITIVE_INFINITY,
 ): RichMessageData<T> {
-	if (!supportsComments(data.sourceType) || !data.metadata?.comments?.length)
-		return data;
+	if (!data.metadata?.comments?.length) return data;
 	const platform = data.sourceType;
 	const microblog = isMicroblogSource(platform);
 	const comments = data.metadata.comments;
@@ -739,7 +738,7 @@ export function selectRichMessageComments<T>(
 	const media = data.media.slice(0, rootCount);
 	let offset = rootCount;
 	const selected = (
-		data.expandComments && microblog
+		data.expandComments
 			? comments
 			: commentSections(comments, (comment) =>
 					commentSectionInfo(comment, platform),

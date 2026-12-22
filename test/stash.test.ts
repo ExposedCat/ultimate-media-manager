@@ -104,6 +104,56 @@ test("Stash validates attachments and preserves selection order from current and
 	expect(platformPost("https://www.reddit.com/r/pics/comments/1xchebs/title/")?.id).toEqual("rd:1xchebs");
 	expect(platformPost("https://www.instagram.com/reel/DZ0ixNxtvYq/")?.id).toEqual("ig:DZ0ixNxtvYq");
 	expect(platformPost("https://vimeo.com/22439234")?.id).toEqual("vm:22439234");
+
+	// Client-stashed DOM comments validation, merging, and SSRF protection on authorAvatar
+	const withComments = parseShare({
+		...request,
+		posts: [
+			{
+				url: "https://www.instagram.com/reel/DZ0ixNxtvYq/",
+				comments: [
+					{
+						text: "  Hilarious!  ",
+						authorHandle: "@alice",
+						authorAvatar: "https://scontent.cdninstagram.com/avatar.jpg",
+						likeCount: 1200,
+					},
+				],
+			},
+			{
+				url: "https://www.instagram.com/reel/DZ0ixNxtvYq/",
+				comments: [{ text: "Second comment", authorName: "Bob" }],
+			},
+		],
+	});
+	assert(withComments);
+	expect(withComments.posts).toHaveLength(1);
+	expect(withComments.posts[0].comments).toEqual([
+		{
+			text: "Hilarious!",
+			authorHandle: "alice",
+			authorAvatar: "https://scontent.cdninstagram.com/avatar.jpg",
+			likeCount: 1200,
+		},
+		{ text: "Second comment", authorName: "Bob" },
+	]);
+	for (const badAvatar of [
+		"http://cdn.example.com/a.jpg",
+		"https://127.0.0.1/a.jpg",
+		"https://localhost/a.jpg",
+	]) {
+		expect(
+			parseShare({
+				...request,
+				posts: [
+					{
+						url: "https://www.instagram.com/reel/DZ0ixNxtvYq/",
+						comments: [{ text: "hi", authorAvatar: badAvatar }],
+					},
+				],
+			}),
+		).toEqual(null);
+	}
 });
 
 test("Stash coalesces chat discovery per account and checks current access on send", async () => {

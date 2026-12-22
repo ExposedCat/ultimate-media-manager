@@ -26,7 +26,7 @@ export type StashTarget = {
 	before?: Element;
 	quote: boolean;
 	label?: string;
-	buttonStyle?: "x" | "yt-short" | "floating" | "page-fab";
+	buttonStyle?: "x" | "yt-short" | "floating" | "page-fab" | "comment";
 };
 
 export type StashAdapter<T extends StashTarget = StashTarget> = {
@@ -89,6 +89,30 @@ function initials(name: string) {
 
 function parseRestoredId(url: string): string | undefined {
 	return xPost(url)?.id ?? ytPost(url)?.id ?? platformPost(url)?.id;
+}
+
+function mergeSelectedPosts(entries: StashedPost[]): StashedPost[] {
+	const byUrl = new Map<string, StashedPost>();
+	for (const entry of entries) {
+		const existing = byUrl.get(entry.url);
+		if (!existing) {
+			byUrl.set(entry.url, {
+				url: entry.url,
+				hasVideo: entry.hasVideo,
+				media: [...entry.media],
+				...(entry.comments?.length ? { comments: [...entry.comments] } : {}),
+			});
+			continue;
+		}
+		existing.hasVideo = existing.hasVideo || entry.hasVideo;
+		if (existing.media.length === 0 && entry.media.length > 0) {
+			existing.media = [...entry.media];
+		}
+		if (entry.comments?.length) {
+			existing.comments = [...(existing.comments ?? []), ...entry.comments].slice(0, 20);
+		}
+	}
+	return [...byUrl.values()];
 }
 
 export function mountStashController<T extends StashTarget>(
@@ -273,7 +297,7 @@ export function mountStashController<T extends StashTarget>(
 					pending = {
 						id: crypto.randomUUID(),
 						chatId: chat.id,
-						posts: [...selected.values()],
+						posts: mergeSelectedPosts([...selected.values()]),
 					};
 					void send();
 				});
@@ -480,6 +504,9 @@ export function mountStashController<T extends StashTarget>(
 				control.setAttribute("data-page-fab", "");
 				control.innerHTML = `${stashIcon}<span>Stash</span>`;
 			} else {
+				if (buttonStyle === "comment") {
+					control.setAttribute("data-comment", "");
+				}
 				control.innerHTML = stashIcon;
 			}
 			control.toggleAttribute("data-quote", quote);

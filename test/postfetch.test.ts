@@ -178,6 +178,7 @@ test("preserves Threads metadata, quoted post ownership, and reply flags", () =>
 	} as unknown as PostfetchResult;
 
 	expect(toCaptionMeta(result)).toEqual({
+		postId: "Outer1",
 		title: undefined,
 		text: "Outer Threads post",
 		authorHandle: "outer",
@@ -189,6 +190,7 @@ test("preserves Threads metadata, quoted post ownership, and reply flags", () =>
 		isComment: true,
 		mediaCount: 1,
 		quotedPost: {
+			postId: "Quoted1",
 			title: undefined,
 			text: "Quoted Threads post",
 			authorHandle: "quoted",

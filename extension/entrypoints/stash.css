@@ -128,3 +128,18 @@
 	background: #f5f5f5;
 	border-color: #f5f5f5;
 }
+.ummr-stash-button[data-comment] {
+	width: 26px;
+	height: 26px;
+	margin-inline-start: 4px;
+	opacity: 0.72;
+	vertical-align: middle;
+}
+.ummr-stash-button[data-comment]:hover,
+.ummr-stash-button[data-comment][aria-pressed="true"] {
+	opacity: 1;
+}
+.ummr-stash-button[data-comment] svg {
+	width: 15px;
+	height: 15px;
+}

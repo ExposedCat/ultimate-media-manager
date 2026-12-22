@@ -26,9 +26,14 @@ import {
 	type RichMessageData,
 	twitterMediaCount,
 } from "../services/rich-message.ts";
+import { isMicroblogSource } from "../services/sources.ts";
 import type { DownloadContext } from "../types/context.ts";
 import type { StashAccount } from "./auth.ts";
-import { type ShareRequest, stashSourceType } from "./selection.ts";
+import {
+	type ShareRequest,
+	type StashedComment,
+	stashSourceType,
+} from "./selection.ts";
 
 type Context = Pick<
 	DownloadContext,
@@ -263,9 +268,9 @@ function flattenChain(
 function groupSelection(posts: Selected[]): Selected[] {
 	if (posts.length <= 1) return posts;
 	const entries: TreeEntry[] = posts.map((post) => {
-		const isTwitter = post.data.sourceType === "twitter";
+		const isMicroblog = isMicroblogSource(post.data.sourceType);
 		const source =
-			isTwitter && post.data.metadata
+			isMicroblog && post.data.metadata
 				? unpackPost(post.data.metadata, post.data.media)
 				: undefined;
 		const own: PostNode | undefined = source
@@ -277,7 +282,7 @@ function groupSelection(posts: Selected[]): Selected[] {
 				}
 			: undefined;
 		return {
-			id: isTwitter
+			id: isMicroblog
 				? (post.data.metadata?.postId ?? post.url.split("/").at(-1))
 				: undefined,
 			post,
@@ -378,6 +383,32 @@ function groupSelection(posts: Selected[]): Selected[] {
 		});
 }
 
+function toCommentCaptionMeta(comment: StashedComment): PostCaptionMeta {
+	return {
+		text: comment.text,
+		...(comment.authorName && { authorName: comment.authorName }),
+		...(comment.authorHandle && { authorHandle: comment.authorHandle }),
+		...(comment.authorAvatar && { authorAvatar: comment.authorAvatar }),
+		...(comment.likeCount !== undefined && { likeCount: comment.likeCount }),
+		mediaCount: 0,
+	};
+}
+
+function attachStashedComments(
+	metadata: PostCaptionMeta | null | undefined,
+	mediaLength: number,
+	stashed: StashedComment[] | undefined,
+): PostCaptionMeta | null | undefined {
+	if (!stashed?.length) return metadata;
+	const existing = metadata?.comments ?? [];
+	const attached = stashed.map(toCommentCaptionMeta);
+	return {
+		...(metadata ?? {}),
+		mediaCount: metadata?.mediaCount ?? mediaLength,
+		comments: [...existing, ...attached],
+	};
+}
+
 export async function sendSelection(
 	ctx: Context,
 	account: StashAccount,
@@ -424,6 +455,11 @@ export async function sendSelection(
 				(item) =>
 					typeof item.media === "string" && item.media.startsWith("https://"),
 			);
+			const metadata = attachStashedComments(
+				resolved.metadata,
+				resolved.media.length,
+				post.comments,
+			);
 			posts.push({
 				url: post.url,
 				cacheScope: resolved.cacheScope,
@@ -432,7 +468,8 @@ export async function sendSelection(
 					baseHtml: "",
 					captionEnabled: responseCaptionEnabled(ctx, sourceType),
 					customEmoji,
-					metadata: resolved.metadata,
+					...(post.comments?.length ? { expandComments: true } : {}),
+					metadata,
 					media: [...resolved.media],
 				},
 			});

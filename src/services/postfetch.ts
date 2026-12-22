@@ -384,6 +384,8 @@ function toThreadsCaptionMeta(
 	).length;
 	return {
 		...toBaseCaptionMeta(meta),
+		postId,
+		...(meta.extra?.replyToId && { replyToId: meta.extra.replyToId }),
 		...(isComment && { isComment: true }),
 		mediaCount: ownItems.length,
 		...(linkPreviewCount > 0 && { linkPreviewCount }),

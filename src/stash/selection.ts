@@ -3,10 +3,19 @@ import {
 	matchDownloadCommandInput,
 } from "../services/sources.ts";
 
+export type StashedComment = {
+	text: string;
+	authorName?: string;
+	authorHandle?: string;
+	authorAvatar?: string;
+	likeCount?: number;
+};
+
 type SelectedPost = {
 	url: string;
 	hasVideo: boolean;
 	media: string[];
+	comments?: StashedComment[];
 };
 
 export type ShareRequest = {
@@ -72,6 +81,82 @@ function normalizeGenericUrl(
 	}
 }
 
+function validAvatarUrl(src: unknown): src is string {
+	if (typeof src !== "string" || src.length > 2048 || /[\s\\#]/.test(src))
+		return false;
+	try {
+		const url = new URL(src);
+		if (url.protocol !== "https:" || url.username || url.password) return false;
+		const host = url.hostname.toLowerCase();
+		if (
+			!host.includes(".") ||
+			host === "localhost" ||
+			host.endsWith(".local") ||
+			host.endsWith(".internal") ||
+			/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) ||
+			host.includes(":")
+		) {
+			return false;
+		}
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function parseComments(raw: unknown): StashedComment[] | null {
+	if (raw === undefined) return [];
+	if (!Array.isArray(raw) || raw.length > 20) return null;
+	const parsed: StashedComment[] = [];
+	for (const entry of raw) {
+		if (!entry || typeof entry !== "object") return null;
+		const { text, authorName, authorHandle, authorAvatar, likeCount } =
+			entry as Record<string, unknown>;
+		if (typeof text !== "string") return null;
+		const cleanText = text.trim();
+		if (!cleanText || cleanText.length > 4000) return null;
+		const comment: StashedComment = { text: cleanText };
+		if (authorName !== undefined) {
+			if (typeof authorName !== "string") return null;
+			const clean = authorName.trim().slice(0, 128);
+			if (clean) comment.authorName = clean;
+		}
+		if (authorHandle !== undefined) {
+			if (typeof authorHandle !== "string") return null;
+			const clean = authorHandle.replace(/^@/, "").trim().slice(0, 128);
+			if (clean) comment.authorHandle = clean;
+		}
+		if (authorAvatar !== undefined) {
+			if (!validAvatarUrl(authorAvatar)) return null;
+			comment.authorAvatar = authorAvatar;
+		}
+		if (likeCount !== undefined) {
+			if (
+				typeof likeCount !== "number" ||
+				!Number.isSafeInteger(likeCount) ||
+				likeCount < 0
+			)
+				return null;
+			comment.likeCount = likeCount;
+		}
+		parsed.push(comment);
+	}
+	return parsed;
+}
+
+function mergeComments(
+	target: SelectedPost,
+	incoming: StashedComment[],
+): void {
+	if (incoming.length === 0) return;
+	const merged = [...(target.comments ?? [])];
+	for (const comment of incoming) {
+		if (merged.length >= 20) break;
+		merged.push(comment);
+	}
+	target.comments = merged;
+}
+
 export function parseShare(value: unknown): ShareRequest | null {
 	if (!value || typeof value !== "object") return null;
 	const { id, chatId, posts, urls } = value as Record<string, unknown>;
@@ -94,15 +179,21 @@ export function parseShare(value: unknown): ShareRequest | null {
 	const selection = new Map<string, SelectedPost>();
 	for (const item of items) {
 		if (!item || typeof item !== "object") return null;
-		const { url, media = [], hasVideo = false } = item;
+		const { url, media = [], hasVideo = false, comments } = item as Record<
+			string,
+			unknown
+		>;
 		if (typeof url !== "string" || typeof hasVideo !== "boolean") return null;
 		if (!Array.isArray(media) || media.length > 4) return null;
+		const parsedComments = parseComments(comments);
+		if (parsedComments === null) return null;
 
 		const xMatch = xPostUrl.exec(url);
 		if (xMatch) {
 			if (!media.every(validMedia)) return null;
 			const key = `x:${xMatch[2]}`;
-			if (!selection.has(key)) {
+			const existing = selection.get(key);
+			if (!existing) {
 				selection.set(key, {
 					url,
 					hasVideo:
@@ -112,7 +203,10 @@ export function parseShare(value: unknown): ShareRequest | null {
 								!src.startsWith("https://pbs.twimg.com/media/"),
 						),
 					media,
+					...(parsedComments.length > 0 && { comments: parsedComments }),
 				});
+			} else {
+				mergeComments(existing, parsedComments);
 			}
 			continue;
 		}
@@ -121,12 +215,16 @@ export function parseShare(value: unknown): ShareRequest | null {
 		if (ytMatch) {
 			if (media.length > 0) return null;
 			const key = `yt:${ytMatch[1]}`;
-			if (!selection.has(key)) {
+			const existing = selection.get(key);
+			if (!existing) {
 				selection.set(key, {
 					url: `https://www.youtube.com/shorts/${ytMatch[1]}`,
 					hasVideo: true,
 					media: [],
+					...(parsedComments.length > 0 && { comments: parsedComments }),
 				});
+			} else {
+				mergeComments(existing, parsedComments);
 			}
 			continue;
 		}
@@ -135,12 +233,16 @@ export function parseShare(value: unknown): ShareRequest | null {
 		if (!matched.type || media.length > 0) return null;
 		const normalized = normalizeGenericUrl(url, matched.type);
 		if (!normalized) return null;
-		if (!selection.has(normalized.key)) {
+		const existing = selection.get(normalized.key);
+		if (!existing) {
 			selection.set(normalized.key, {
 				url: normalized.url,
 				hasVideo,
 				media: [],
+				...(parsedComments.length > 0 && { comments: parsedComments }),
 			});
+		} else {
+			mergeComments(existing, parsedComments);
 		}
 	}
 	return { id, chatId, posts: [...selection.values()] };

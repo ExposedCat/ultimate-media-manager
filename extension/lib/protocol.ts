@@ -5,10 +5,18 @@ import type {
 } from "./screentime";
 
 export type Chat = { id: number; name: string; avatar?: string };
+export type StashedComment = {
+	text: string;
+	authorName?: string;
+	authorHandle?: string;
+	authorAvatar?: string;
+	likeCount?: number;
+};
 export type StashedPost = {
 	url: string;
 	hasVideo: boolean;
 	media: string[];
+	comments?: StashedComment[];
 };
 export type ShareRequest = { id: string; chatId: number; posts: StashedPost[] };
 export type SharedPost = {

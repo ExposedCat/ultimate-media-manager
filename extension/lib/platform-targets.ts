@@ -1,9 +1,11 @@
+import { type CommentTarget, findPlatformCommentTargets } from "./platform-comments";
 import { type PlatformPost, platformPost } from "./platform-urls";
-import type { StashedPost } from "./protocol";
+import type { StashedComment, StashedPost } from "./protocol";
 import type { StashTarget } from "./stash-controller";
 
 export type PlatformTarget = StashTarget & {
 	hasVideo: boolean;
+	comment?: StashedComment;
 };
 
 function firstPostIn(
@@ -49,7 +51,10 @@ function findFeedTargets(
 			buttonStyle: bar ? "x" : "floating",
 		});
 	}
-	return targets;
+	const commentTargets = findPlatformCommentTargets(
+		reuse as ReadonlyMap<HTMLElement, CommentTarget> | undefined,
+	);
+	return [...targets, ...commentTargets];
 }
 
 export function findPlatformTargets(
@@ -174,7 +179,10 @@ export function findPlatformTargets(
 		}
 	}
 
-	return targets;
+	const commentTargets = findPlatformCommentTargets(
+		reuse as ReadonlyMap<HTMLElement, CommentTarget> | undefined,
+	);
+	return [...targets, ...commentTargets];
 }
 
 export function isPlatformPageActive(): boolean {
@@ -213,5 +221,6 @@ export function snapshotPlatformPost(target: PlatformTarget): StashedPost {
 		url: target.url,
 		hasVideo: target.hasVideo,
 		media: [],
+		...(target.comment ? { comments: [target.comment] } : {}),
 	};
 }

@@ -1,4 +1,8 @@
-import type { StashedPost } from "./protocol";
+import {
+	type CommentTarget,
+	findYouTubeCommentTargets,
+} from "./platform-comments";
+import type { StashedComment, StashedPost } from "./protocol";
 
 export type YtShort = { id: string; url: string; kind: "short" | "video" | "music" };
 export type YtShortTarget = YtShort & {
@@ -7,7 +11,8 @@ export type YtShortTarget = YtShort & {
 	before?: Element;
 	quote: boolean;
 	label: string;
-	buttonStyle: "yt-short" | "page-fab";
+	buttonStyle: "yt-short" | "page-fab" | "comment";
+	comment?: StashedComment;
 };
 
 const SHORTS_PATH = /^\/shorts\/([A-Za-z0-9_-]{11})(?:\/|$)/;
@@ -122,16 +127,24 @@ export function ytShortTargets(
 	if (current.kind !== "short") {
 		const hostEl = document.body;
 		const cached = reuse?.get(hostEl);
-		if (cached && cached.id === current.id) return [cached];
-		return [
-			{
-				...current,
-				element: hostEl,
-				quote: false,
-				label: current.kind === "music" ? "Stash song" : "Stash video",
-				buttonStyle: "page-fab",
-			},
-		];
+		const postTarget: YtShortTarget =
+			cached && cached.id === current.id
+				? cached
+				: {
+						...current,
+						element: hostEl,
+						quote: false,
+						label: current.kind === "music" ? "Stash song" : "Stash video",
+						buttonStyle: "page-fab",
+					};
+		const comments: YtShortTarget[] =
+			current.kind === "video"
+				? findYouTubeCommentTargets(
+						current,
+						reuse as ReadonlyMap<HTMLElement, CommentTarget> | undefined,
+					).map((c) => ({ ...c, kind: "video" as const, buttonStyle: "comment" as const }))
+				: [];
+		return [postTarget, ...comments];
 	}
 
 	const targets: YtShortTarget[] = [];
@@ -194,7 +207,12 @@ export function ytShortTargets(
 		}
 	}
 
-	return targets;
+	const shortComments: YtShortTarget[] = findYouTubeCommentTargets(
+		current,
+		reuse as ReadonlyMap<HTMLElement, CommentTarget> | undefined,
+	).map((c) => ({ ...c, kind: "short" as const, buttonStyle: "comment" as const }));
+
+	return [...targets, ...shortComments];
 }
 
 export function snapshotYtShort(target: YtShortTarget): StashedPost {
@@ -202,5 +220,6 @@ export function snapshotYtShort(target: YtShortTarget): StashedPost {
 		url: target.url,
 		hasVideo: target.kind === "short",
 		media: [],
+		...(target.comment ? { comments: [target.comment] } : {}),
 	};
 }

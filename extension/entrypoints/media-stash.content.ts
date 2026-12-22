@@ -16,7 +16,7 @@ export default defineContentScript({
 			findTargets: findPlatformTargets,
 			snapshot: snapshotPlatformPost,
 			dirtyCardSelector:
-				'article, shreddit-post, [data-testid^="feedItem"], [data-testid^="postThreadItem"], [data-test-id="pin"], .feed-shared-update-v2, .soundList__item, .coub',
+				'article, shreddit-post, shreddit-comment, [data-testid^="feedItem"], [data-testid^="postThreadItem"], [data-test-id="pin"], .feed-shared-update-v2, .comments-comment-item, .soundList__item, .commentItem, .coub',
 			observeAttributeFilter: ["href", "permalink", "data-urn", "data-permalink"],
 			onRouteChange(callback) {
 				let lastHref = location.href;

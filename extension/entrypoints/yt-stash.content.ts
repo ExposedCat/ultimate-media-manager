@@ -18,7 +18,8 @@ export default defineContentScript({
 			isScreenTimeActive: () => isYtShortsPage(),
 			findTargets: ytShortTargets,
 			snapshot: snapshotYtShort,
-			dirtyCardSelector: "ytd-reel-video-renderer, reel-item-view-model",
+			dirtyCardSelector:
+				"ytd-reel-video-renderer, reel-item-view-model, ytd-comment-view-model, ytd-comment-renderer",
 			observeAttributeFilter: ["is-active", "aria-hidden", "href"],
 			onRouteChange(callback) {
 				let lastHref = location.href;

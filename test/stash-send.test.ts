@@ -662,3 +662,81 @@ test("Stash sends single and multiple YouTube Shorts with YouTube attribution", 
 		deleteCachedMedia(shortB);
 	}
 });
+
+test("Stash attaches client-selected DOM comments to Instagram Reels and groups Bluesky replies", async () => {
+	const reelUrl = "https://www.instagram.com/reel/DZ0ixNxtvYq/";
+	const bskyRoot = "https://bsky.app/profile/bsky.app/post/3root1";
+	const bskyReply = "https://bsky.app/profile/alice.bsky.social/post/3rep1";
+	setCachedMedia(reelUrl, {
+		kind: "video",
+		fileId: "ig-reel-file",
+		metadata: { text: "Reel caption" },
+	});
+	setCachedMedia(bskyRoot, {
+		kind: "image",
+		fileId: "bsky-root-img",
+		metadata: {
+			postId: "3root1",
+			authorHandle: "bsky.app",
+			authorName: "Bluesky",
+			text: "Root bsky post",
+			mediaCount: 1,
+		},
+	});
+	setCachedMedia(bskyReply, {
+		kind: "image",
+		fileId: "bsky-reply-img",
+		metadata: {
+			postId: "3rep1",
+			replyToId: "3root1",
+			isComment: true,
+			authorHandle: "alice.bsky.social",
+			authorName: "Alice",
+			text: "Great reply",
+			mediaCount: 1,
+		},
+	});
+	const messages: InputRichMessage[] = [];
+	const ctx = context((_id, message) => {
+		messages.push(message);
+		return {};
+	});
+	try {
+		await sendSelection(
+			ctx,
+			user,
+			share([
+				{
+					url: reelUrl,
+					comments: [
+						{
+							text: "Best comment ever",
+							authorHandle: "commenter",
+							likeCount: 3400,
+						},
+					],
+				},
+			]),
+		);
+		expect(messages).toHaveLength(1);
+		expect(messages[0].html ?? "").toContain("Reel caption");
+		expect(messages[0].html ?? "").toContain("Best comment ever");
+		expect(messages[0].html ?? "").toContain("https://www.instagram.com/commenter/");
+		expect(messages[0].html ?? "").toContain("3,400");
+		expect(messages[0].html ?? "").toContain("with comments");
+
+		await sendSelection(
+			ctx,
+			user,
+			share([{ url: bskyRoot }, { url: bskyReply }]),
+		);
+		expect(messages).toHaveLength(2);
+		expect(messages[1].html ?? "").toContain("Root bsky post");
+		expect(messages[1].html ?? "").toContain("Great reply");
+		expect(messages[1].html ?? "").toContain("with comments");
+	} finally {
+		deleteCachedMedia(reelUrl);
+		deleteCachedMedia(bskyRoot);
+		deleteCachedMedia(bskyReply);
+	}
+});
