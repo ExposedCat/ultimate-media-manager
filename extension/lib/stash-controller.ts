@@ -138,6 +138,17 @@ export function mountStashController<T extends StashTarget>(
 	const targets = document.createElement("div");
 	targets.className = "targets";
 	targets.setAttribute("aria-label", "Telegram chats");
+	targets.addEventListener(
+		"wheel",
+		(event) => {
+			if (targets.scrollWidth <= targets.clientWidth) return;
+			if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+				event.preventDefault();
+				targets.scrollLeft += event.deltaY;
+			}
+		},
+		{ passive: false },
+	);
 	const reload = button("Reload Telegram chats", "reload");
 	reload.innerHTML = reloadIcon;
 	const notice = document.createElement("span");
@@ -198,12 +209,14 @@ export function mountStashController<T extends StashTarget>(
 			!queue.active &&
 			!issue;
 		host.hidden = shouldHide || (!adapter.isActivePage() && !selected.size && !status);
+		plane.hidden = Boolean(selected.size);
 		count.hidden = !selected.size;
 		const next =
 			showIssue && issue.state === "failed"
 				? { label: "Restore selection", run: () => void dismiss(true) }
 				: action;
-		count.textContent = `${selected.size} selected`;
+		count.textContent = String(selected.size);
+		count.title = `${selected.size} selected`;
 		count.setAttribute("aria-label", `${selected.size} selected items`);
 		notice.textContent =
 			status ||

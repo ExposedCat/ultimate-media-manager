@@ -7,40 +7,40 @@
 	max-width: calc(100vw - 24px);
 	--ink: #0f1419;
 	--muted: #536471;
-	--border: #cfd9de;
-	--surface: white;
-	--shadow: #0f141919;
+	--border: #e4e4e7;
+	--surface: #ffffff;
+	--shadow: rgba(0, 0, 0, 0.12);
 	color-scheme: light;
-	font: 600 13px / 1.3 TwitterChirp, -apple-system, BlinkMacSystemFont,
-		"Segoe UI", sans-serif;
+	font: 500 13px / 1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+		sans-serif;
 }
 :host([data-dark]) {
-	--ink: #e7e9ea;
-	--muted: #a4afb8;
-	--border: #38444d;
-	--surface: black;
-	--shadow: #ffffff16;
+	--ink: #f4f4f5;
+	--muted: #8e8e93;
+	--border: #27272a;
+	--surface: #111113;
+	--shadow: rgba(0, 0, 0, 0.55);
 	color-scheme: dark;
 }
 :host([hidden]),
-button[hidden],
+[hidden],
 .targets:empty,
 .status:empty {
-	display: none;
+	display: none !important;
 }
 .pill {
-	--hover: color-mix(in srgb, var(--ink) 9%, transparent);
+	--hover: color-mix(in srgb, var(--ink) 8%, transparent);
 	display: flex;
 	align-items: center;
 	box-sizing: border-box;
-	max-width: min(560px, calc(100vw - 24px));
-	gap: 8px;
-	padding: 5px 8px 5px 12px;
-	border: 1px solid var(--x-border-normal, var(--border));
-	border-radius: 24px;
+	max-width: min(760px, calc(100vw - 24px));
+	gap: 4px;
+	padding: 4px 6px;
+	border: 1px solid var(--border);
+	border-radius: 999px;
 	color: var(--ink);
 	background: var(--stash-surface, var(--surface));
-	box-shadow: 0 2px 10px var(--shadow);
+	box-shadow: 0 4px 16px var(--shadow);
 }
 .plane,
 .reload,
@@ -49,21 +49,39 @@ button[hidden],
 	display: grid;
 	place-items: center;
 }
+.plane {
+	padding-inline-start: 4px;
+}
 .plane svg {
-	width: 18px;
-	height: 18px;
+	width: 15px;
+	height: 15px;
+	color: var(--muted);
 }
 .count {
+	display: inline-grid;
+	place-items: center;
+	min-width: 22px;
+	height: 22px;
+	padding: 0 6px;
+	border-radius: 999px;
+	background: var(--hover);
+	font-size: 12px;
+	font-weight: 600;
 	white-space: nowrap;
 	font-variant-numeric: tabular-nums;
+	flex: none;
 }
 .targets {
 	display: flex;
+	align-items: center;
+	gap: 2px;
 	min-width: 0;
 	overflow-x: auto;
-	scrollbar-width: thin;
-	border-inline-start: 1px solid var(--x-border-normal, var(--border));
-	padding: 3px 4px;
+	scrollbar-width: none;
+	padding: 0 2px;
+}
+.targets::-webkit-scrollbar {
+	display: none;
 }
 button {
 	flex: none;
@@ -76,7 +94,7 @@ button {
 	background: transparent;
 }
 button:focus-visible {
-	outline: 2px solid #1d9bf0;
+	outline: 2px solid var(--ink);
 	outline-offset: 0;
 }
 button:hover {
@@ -86,17 +104,18 @@ button:hover {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	padding: 3px 8px 3px 4px;
+	padding: 3px 9px 3px 3px;
 }
 .avatar {
 	position: relative;
-	width: 26px;
-	height: 26px;
+	width: 24px;
+	height: 24px;
 	overflow: hidden;
 	border-radius: 50%;
 	color: var(--muted);
 	background: var(--hover);
-	font-size: 11px;
+	font-size: 10.5px;
+	font-weight: 600;
 }
 .avatar img {
 	position: absolute;
@@ -106,24 +125,29 @@ button:hover {
 	object-fit: cover;
 }
 .chat-name {
-	max-width: min(115px, 23vw);
+	max-width: min(140px, 28vw);
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
 .action {
-	padding: 5px 9px;
-	border: 1px solid var(--x-border-normal, var(--border));
+	padding: 4px 10px;
+	border: 1px solid var(--border);
+	font-size: 12px;
 }
 .reload,
 .clear {
-	width: 30px;
-	height: 30px;
+	width: 26px;
+	height: 26px;
 	color: var(--muted);
 }
+.reload:hover,
+.clear:hover {
+	color: var(--ink);
+}
 .reload svg {
-	width: 15px;
-	height: 15px;
+	width: 14px;
+	height: 14px;
 }
 .reload:disabled {
 	cursor: default;
@@ -138,19 +162,13 @@ button:hover {
 	}
 }
 .clear {
-	font-size: 20px;
+	font-size: 18px;
 	font-weight: 400;
 }
 .status {
 	min-width: 0;
+	padding: 0 4px;
 	color: var(--muted);
+	font-size: 12.5px;
 	font-weight: 400;
-}
-@media (max-width: 420px) {
-	.plane {
-		display: none;
-	}
-	.pill {
-		gap: 5px;
-	}
 }
