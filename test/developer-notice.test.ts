@@ -13,10 +13,10 @@ import type {
 import { openDatabase } from "../src/config/database.ts";
 import { developerNoticeController } from "../src/controllers/developer-notice.ts";
 import {
+	DEVELOPER_NOTICE_AUTO_ENABLED,
 	DEVELOPER_NOTICE_ID,
 	DEVELOPER_NOTICE_INTERVAL,
 	clearLifeboxGroupsCache,
-	formatNoticeDay,
 	isLifeboxChat,
 	parseDeveloperNoticeCallback,
 	reserveDeveloperNotice,
@@ -124,6 +124,43 @@ beforeEach(() => {
 	clearLifeboxGroupsCache();
 });
 
+test("disables automatic developer notices everywhere by default", async () => {
+	expect(DEVELOPER_NOTICE_AUTO_ENABLED).toEqual(false);
+	const { db, counters, notices } = createFakeDb();
+
+	const contexts = [
+		{
+			chat: { id: -1001, type: "supergroup", title: "Group" } as CustomContext["chat"],
+			guestMessage: undefined,
+		},
+		{
+			chat: { id: -1002, type: "group", title: "Small Group" } as CustomContext["chat"],
+			guestMessage: undefined,
+		},
+		{
+			chat: { id: -1003, type: "supergroup", title: "Guest Group" } as CustomContext["chat"],
+			guestMessage: { message_id: 1 } as CustomContext["guestMessage"],
+		},
+		{
+			chat: { id: 555, type: "private" } as CustomContext["chat"],
+			guestMessage: { message_id: 2 } as CustomContext["guestMessage"],
+		},
+	];
+
+	for (const { chat, guestMessage } of contexts) {
+		const reservation = await reserveDeveloperNotice({
+			chat,
+			guestMessage,
+			from: { id: 1, is_bot: false, first_name: "A" },
+			db,
+		});
+		expect(reservation).toEqual(null);
+	}
+
+	expect(counters.size).toEqual(0);
+	expect(notices.size).toEqual(0);
+});
+
 test("skips private non-guest chats and channels completely", async () => {
 	const { db, counters } = createFakeDb();
 
@@ -163,7 +200,10 @@ test("injects notice on 1st, 30th, and 60th media daily and resets at midnight",
 
 	const shownCounts: number[] = [];
 	for (let i = 1; i <= DEVELOPER_NOTICE_INTERVAL * 2; i++) {
-		const res = await reserveDeveloperNotice(ctx, { now: dayOneEnd });
+		const res = await reserveDeveloperNotice(ctx, {
+			autoEnabled: true,
+			now: dayOneEnd,
+		});
 		if (res?.callbackData) {
 			shownCounts.push(i);
 			if (i === 1) {
@@ -191,7 +231,10 @@ test("injects notice on 1st, 30th, and 60th media daily and resets at midnight",
 		sent_at_ms: dayOneEnd.getTime(),
 	});
 
-	const nextDayFirst = await reserveDeveloperNotice(ctx, { now: dayTwoStart });
+	const nextDayFirst = await reserveDeveloperNotice(ctx, {
+		autoEnabled: true,
+		now: dayTwoStart,
+	});
 	expect(nextDayFirst?.callbackData).toMatch(/^dn:g:[a-z0-9]+$/);
 	expect(counters.get(-1001)).toEqual({
 		chatId: -1001,
@@ -201,7 +244,10 @@ test("injects notice on 1st, 30th, and 60th media daily and resets at midnight",
 	await nextDayFirst?.commit();
 	expect(events.map((e) => e.media_count)).toEqual([1, 30, 60, 1]);
 
-	const nextDaySecond = await reserveDeveloperNotice(ctx, { now: dayTwoStart });
+	const nextDaySecond = await reserveDeveloperNotice(ctx, {
+		autoEnabled: true,
+		now: dayTwoStart,
+	});
 	expect(nextDaySecond?.callbackData).toEqual(null);
 	expect(counters.get(-1001)).toEqual({
 		chatId: -1001,
@@ -222,7 +268,7 @@ test("resets legacy counter documents without day to 1 on first post", async () 
 			from: { id: 1, is_bot: false, first_name: "A" },
 			db,
 		},
-		{ now },
+		{ autoEnabled: true, now },
 	);
 	expect(res?.callbackData).toMatch(/^dn:g:[a-z0-9]+$/);
 	expect(counters.get(-1002)).toEqual({
@@ -244,7 +290,10 @@ test("rollback decrements same-day counter so failed 1st/30th retries without to
 		db,
 	};
 
-	const first = await reserveDeveloperNotice(ctx, { now: dayOne });
+	const first = await reserveDeveloperNotice(ctx, {
+		autoEnabled: true,
+		now: dayOne,
+	});
 	expect(first?.callbackData).toMatch(/^dn:q:/);
 	await first!.prepare({ html: "<p>Original</p>" });
 	expect(notices.size).toEqual(1);
@@ -257,7 +306,10 @@ test("rollback decrements same-day counter so failed 1st/30th retries without to
 	});
 	expect(notices.size).toEqual(0);
 
-	const retryFirst = await reserveDeveloperNotice(ctx, { now: dayOne });
+	const retryFirst = await reserveDeveloperNotice(ctx, {
+		autoEnabled: true,
+		now: dayOne,
+	});
 	expect(retryFirst?.callbackData).toMatch(/^dn:q:/);
 	expect(counters.get(555)).toEqual({
 		chatId: 555,
@@ -265,7 +317,10 @@ test("rollback decrements same-day counter so failed 1st/30th retries without to
 		mediaCount: 1,
 	});
 
-	const nextDay = await reserveDeveloperNotice(ctx, { now: dayTwo });
+	const nextDay = await reserveDeveloperNotice(ctx, {
+		autoEnabled: true,
+		now: dayTwo,
+	});
 	expect(nextDay?.callbackData).toMatch(/^dn:q:/);
 	await retryFirst!.rollback();
 	expect(counters.get(555)).toEqual({
@@ -633,12 +688,11 @@ test("developerNoticeController dismisses guest notice once and ignores duplicat
 	expect(events[0].dismiss_delay_ms).toBeGreaterThanOrEqual(1400);
 });
 
-test("downloadMatchedUrl auto-injects developer notice on first daily post and skips second", async () => {
+test("downloadMatchedUrl skips automatic developer notices when disabled", async () => {
 	const url = "https://x.com/example/status/dev-notice-e2e";
 	setCachedMedia(url, { kind: "image", fileId: "cached-img-1" });
 	try {
 		const { db, counters, notices } = createFakeDb();
-		const today = formatNoticeDay(new Date());
 		const sentGroupHtml: string[] = [];
 		const sentGuestHtml: string[] = [];
 		const noticeEvents: BotTelemetryEvents["developer_notice"][] = [];
@@ -671,16 +725,7 @@ test("downloadMatchedUrl auto-injects developer notice on first daily post and s
 		expect(
 			await downloadMatchedUrl(groupCtx, url, { type: "twitter", match: /x\.com/ }),
 		).toEqual(true);
-		expect(sentGroupHtml[0]).toContain(
-			"📊 Add @Lifebox_Robot for amazing chat statistics. No ads, no subs, 100% free.",
-		);
-		expect(sentGroupHtml[0]).toContain("<cite>Developer Notice</cite>");
-		expect(sentGroupHtml[0]).not.toContain("Dismiss");
-
-		expect(
-			await downloadMatchedUrl(groupCtx, url, { type: "twitter", match: /x\.com/ }),
-		).toEqual(true);
-		expect(sentGroupHtml[1]).not.toContain("Developer Notice");
+		expect(sentGroupHtml[0]).not.toContain("Developer Notice");
 
 		const guestSent = await downloadMatchedUrl(
 			{
@@ -701,26 +746,10 @@ test("downloadMatchedUrl auto-injects developer notice on first daily post and s
 			{ type: "twitter", match: /x\.com/ },
 		);
 		expect(guestSent).toEqual(true);
-		expect(sentGuestHtml[0]).toContain(
-			"See @Lifebox_Public for amazing chat mood tracking. No ads, no subs, 100% free.",
-		);
-		expect(sentGuestHtml[0]).toContain("<cite>Developer Notice</cite>");
-		expect(sentGuestHtml[0]).not.toContain("Dismiss");
-		expect(notices.size).toEqual(1);
-		expect(counters.get(-100777)).toEqual({
-			chatId: -100777,
-			day: today,
-			mediaCount: 2,
-		});
-		expect(counters.get(888)).toEqual({
-			chatId: 888,
-			day: today,
-			mediaCount: 1,
-		});
-		expect(noticeEvents.map((e) => `${e.mode}:${e.media_count}`)).toEqual([
-			"group:1",
-			"guest:1",
-		]);
+		expect(sentGuestHtml[0]).not.toContain("Developer Notice");
+		expect(notices.size).toEqual(0);
+		expect(counters.size).toEqual(0);
+		expect(noticeEvents).toEqual([]);
 	} finally {
 		deleteCachedMedia(url);
 	}
@@ -836,7 +865,7 @@ test("skips automatic notices in group and guest-group chats present in Lifebox 
 				from: { id: 1, is_bot: false, first_name: "A" },
 				db,
 			},
-			{ now, lifeboxSqlitePath: sqlitePath },
+			{ autoEnabled: true, now, lifeboxSqlitePath: sqlitePath },
 		);
 		expect(groupRes).toEqual(null);
 
@@ -847,7 +876,7 @@ test("skips automatic notices in group and guest-group chats present in Lifebox 
 				from: { id: 1, is_bot: false, first_name: "A" },
 				db,
 			},
-			{ now, lifeboxSqlitePath: sqlitePath },
+			{ autoEnabled: true, now, lifeboxSqlitePath: sqlitePath },
 		);
 		expect(guestGroupRes).toEqual(null);
 		expect(counters.size).toEqual(0);
@@ -870,7 +899,7 @@ test("skips automatic notices in group and guest-group chats present in Lifebox 
 				from: { id: 1, is_bot: false, first_name: "A" },
 				db,
 			},
-			{ now, lifeboxSqlitePath: sqlitePath },
+			{ autoEnabled: true, now, lifeboxSqlitePath: sqlitePath },
 		);
 		expect(targetRes?.callbackData).toMatch(/^dn:g:/);
 		expect(targetRes?.appendTo({ html: "<p>Post</p>" }).html).toContain(
@@ -885,7 +914,7 @@ test("skips automatic notices in group and guest-group chats present in Lifebox 
 				from: { id: 1, is_bot: false, first_name: "A" },
 				db,
 			},
-			{ now, lifeboxSqlitePath: sqlitePath },
+			{ autoEnabled: true, now, lifeboxSqlitePath: sqlitePath },
 		);
 		expect(guestGroupTargetRes?.callbackData).toMatch(/^dn:q:/);
 		expect(guestGroupTargetRes?.appendTo({ html: "<p>Post</p>" }).html).toContain(

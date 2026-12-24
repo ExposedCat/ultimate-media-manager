@@ -14,7 +14,7 @@ import type { Database } from "../types/database.ts";
 
 export const DEVELOPER_NOTICE_ID = "lifebox";
 export const DEVELOPER_NOTICE_INTERVAL = 30;
-export const DEVELOPER_NOTICE_AUTO_ENABLED = true;
+export const DEVELOPER_NOTICE_AUTO_ENABLED = false;
 export const DEVELOPER_NOTICE_CALLBACK_PATTERN = /^dn:(g|q):([A-Za-z0-9_-]+)$/;
 
 const LIFEBOX_GROUPS_CACHE_TTL_MS = 5 * 60_000;
