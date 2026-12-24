@@ -16,5 +16,4 @@ cleanup() {
 trap cleanup EXIT
 mv "$target" "$backup/core"
 ln -s "$postfetch_pkg" "$target"
-TOKEN=123:test SQLITE_PATH=:memory: CACHE_CHAT_ID=0 \
-	bun test
+bun test

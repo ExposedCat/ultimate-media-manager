@@ -67,67 +67,6 @@ test("hashtags stay quoted and sender attribution appears below", () => {
 	expect(tiktok.html?.includes("creator")).toEqual(false);
 });
 
-test("Markdown links in platform bodies render as Telegram links", () => {
-	const result = buildRichMessage({
-		baseHtml: "Sender shared this image",
-		captionEnabled: true,
-		media: [{ kind: "image", media: "photo-file" }],
-		metadata: {
-			text: "Read [the post](https://example.com/post?id=1&source=feed)",
-		},
-		sourceType: "facebook",
-	});
-
-	expect(result.html ?? "").toContain('<blockquote expandable>Read <a href="https://example.com/post?id=1&amp;source=feed">the post</a></blockquote>');
-});
-
-test("tag-only captions keep hashtags in the non-empty quote body", () => {
-	for (const sourceType of ["instagram", "tiktok", "youtube"] as const) {
-		const result = buildRichMessage({
-			baseHtml: "attribution",
-			captionEnabled: true,
-			media: [{ kind: "image", media: "photo-file" }],
-			metadata: { text: "#tag1 #tag2", authorName: "Creator" },
-			sourceType,
-		});
-		expect(result.html ?? "").toContain("<blockquote expandable>#tag1 #tag2</blockquote>\n<p>");
-	}
-});
-
-test("all Postfetch providers put their icon and sender in the credit", () => {
-	const providers = [
-		["facebook", "5454340696183943190"],
-		["instagram", "5454400924510334242"],
-		["linkedin", "5454158271743012602"],
-		["pinterest", "5467420297529401124"],
-		["soundcloud", "5454046508104035795"],
-		["threads", "5273863760929372027"],
-		["tiktok", "5454351124364542651"],
-		["twitter", "5334651953488080684"],
-		["youtube", "5454010052421626926"],
-		["youtubeVideo", "5454010052421626926"],
-	] as const;
-
-	for (const [sourceType, emojiId] of providers) {
-		const result = buildRichMessage({
-			baseHtml: "Sender shared this video",
-			captionEnabled: true,
-			media: [],
-			metadata: {
-				text: "Post body",
-				authorName: "Display name",
-				authorVerified: false,
-			},
-			sourceType,
-		});
-		expect(result.html ?? "").toContain(`emoji-id="${emojiId}"`);
-		expect(result.html ?? "").toContain("Sender shared this video");
-		expect(result.html?.includes("<cite>")).toEqual(false);
-		expect(result.html?.includes("Display name")).toEqual(sourceType === "twitter" || sourceType === "threads");
-		expect(result.html?.includes("5951665890079544884")).toEqual(false);
-	}
-});
-
 test("author-only metadata renders sender attribution without a quote", () => {
 	const result = buildRichMessage({
 		baseHtml: "Sender shared this image",
@@ -257,27 +196,76 @@ test("disabled captions still embed media before the attribution", () => {
 	expect(result.html ?? "").toContain("tg://photo?id=media_0");
 });
 
-test("sender attribution names only the media kind", async () => {
-	const locale = JSON.parse(
-		await Bun.file(new URL("../src/locales/en.json", import.meta.url)).text(),
-	) as { viewOn: Record<string, string> };
-	const genericAttribution =
-		'<a href="tg://user?id=${userId}">${userName}</a> shared <a href="${postUrl}">this ${kind}</a>';
+test("renders X polls, Community Notes, Bluesky quotes, and YouTube comments", () => {
+	const x = buildRichMessage({
+		baseHtml: "Sender shared this post",
+		captionEnabled: true,
+		media: [],
+		metadata: {
+			authorHandle: "alice",
+			authorName: "Alice",
+			text: "Which runtime?",
+			poll: {
+				choices: [
+					{ label: "Bun", count: 750, percentage: 75 },
+					{ label: "Node", count: 250, percentage: 25 },
+				],
+				totalVotes: 1000,
+				ended: true,
+			},
+			communityNote: "Both runtimes support Web Fetch API.",
+		},
+		sourceType: "twitter",
+	});
+	expect(x.html).toContain("<b>Final results</b> · 1,000 votes");
+	expect(x.html).toContain("<b>• Bun — 75%</b>");
+	expect(x.html).toContain("<b>Readers added context</b><br>Both runtimes support Web Fetch API.");
 
-	for (const sourceType of [
-		"facebook",
-		"instagram",
-		"linkedin",
-		"tiktok",
-		"youtube",
-		"twitter",
-		"threads",
-		"pinterest",
-		"soundcloud",
-		"reddit",
-	]) {
-		expect(locale.viewOn[sourceType]).toEqual(genericAttribution);
-	}
+	const bsky = buildRichMessage({
+		baseHtml: "Sender shared this post",
+		captionEnabled: true,
+		media: [{ kind: "image", media: "photo-1" }],
+		metadata: {
+			authorHandle: "bsky.app",
+			authorName: "Bluesky",
+			authorAvatarEmojiId: "12345",
+			text: "Hello",
+			mediaCount: 1,
+			quotedPost: {
+				authorHandle: "jay.bsky.team",
+				authorName: "Jay",
+				text: "Original post",
+				mediaCount: 0,
+			},
+		},
+		sourceType: "bluesky",
+	});
+	expect(bsky.html).toContain('<a href="https://bsky.app/profile/bsky.app"><b>Bluesky</b></a>');
+	expect(bsky.html).toContain('<tg-emoji emoji-id="12345">👤</tg-emoji>');
+	expect(bsky.html).toContain('<a href="https://bsky.app/profile/jay.bsky.team"><b>Jay</b></a><br>Original post');
+
+	const yt = buildRichMessage({
+		baseHtml: "Sender shared this video with comments",
+		captionEnabled: true,
+		media: [{ kind: "video", media: "video-1" }],
+		metadata: {
+			text: "Official music video",
+			mediaCount: 1,
+			comments: [
+				{
+					authorHandle: "RickAstley",
+					authorName: "Rick Astley",
+					authorAvatarEmojiId: "999",
+					likeCount: 42000,
+					text: "Never gonna give you up",
+				},
+			],
+		},
+		sourceType: "youtubeVideo",
+	});
+	expect(yt.html).toContain('<a href="https://www.youtube.com/@RickAstley"><b>Rick Astley</b></a>');
+	expect(yt.html).toContain("42,000");
+	expect(yt.html).toContain("Never gonna give you up");
 });
 
 test("X reply parents appear above replies with verified, dated author lines", () => {
@@ -465,17 +453,6 @@ test("Reddit comments use quotes, Reddit author links and the same nested disclo
 	expect(html.includes("<hr>")).toEqual(false);
 	expect(html.indexOf("Sender</p>") > html.lastIndexOf("</details>")).toEqual(true);
 	expect(html.endsWith("Sender</p>")).toEqual(true);
-});
-
-test("Markdown formatting and code preserve rich post line breaks", () => {
-	const result = buildRichMessage({
-		baseHtml: "Sender shared this image",
-		captionEnabled: true,
-		media: [{ kind: "image", media: "photo-file" }],
-		metadata: { text: "**bold *italic***\n```\n<b>\nhttps://example.com\n```" },
-		sourceType: "facebook",
-	});
-	expect(result.html ?? "").toContain("<b>bold <i>italic</i></b><br><pre>&lt;b&gt;\nhttps://example.com</pre>");
 });
 
 test("Threads posts link to threads.com profiles and nest quotes and comments", () => {

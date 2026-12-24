@@ -199,10 +199,8 @@ for (const guest of [false, true]) {
 						msg: { text: `${url} 20` },
 						...(guest && { guestMessage: {} }),
 						i18n: {
-							t(key: string, values: Record<string, unknown>) {
-								return key === "promoCaption"
-									? values.viewUrl
-									: `Sender shared this ${values.kind}`;
+							t(_key: string, values: Record<string, unknown>) {
+								return `Sender shared this ${values.kind}`;
 							},
 						},
 						replyWithRichMessage: send,
@@ -224,7 +222,14 @@ for (const guest of [false, true]) {
 							},
 						},
 					} as unknown as CustomContext;
-					expect(await downloadMatchedUrl(ctx, url)).toEqual(true);
+					const prevCacheChat = Bun.env.CACHE_CHAT_ID;
+					Bun.env.CACHE_CHAT_ID = "-100123";
+					try {
+						expect(await downloadMatchedUrl(ctx, url)).toEqual(true);
+					} finally {
+						if (prevCacheChat === undefined) delete Bun.env.CACHE_CHAT_ID;
+						else Bun.env.CACHE_CHAT_ID = prevCacheChat;
+					}
 					expect(messages.map(
 							(message) => (message.html?.match(/<blockquote>/g) ?? []).length,
 						)).toEqual([20, 19, 18, 10, 0]);
@@ -304,10 +309,8 @@ test("Reddit link count fetches comment media and attributes the text post with 
 			telemetry: { event() {} },
 			msg: { text: `${redditUrl} 5` },
 			i18n: {
-				t(key: string, data: Record<string, unknown>) {
-					return key === "promoCaption"
-						? data.viewUrl
-						: `Sender shared this ${data.kind}`;
+				t(_key: string, data: Record<string, unknown>) {
+					return `Sender shared this ${data.kind}`;
 				},
 			},
 			replyWithRichMessage(message: InputRichMessage) {

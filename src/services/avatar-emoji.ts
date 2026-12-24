@@ -5,6 +5,7 @@ import { GrammyError, InputFile } from "grammy";
 import type { InputSticker, Sticker } from "grammy/types";
 
 import { APP_ENV } from "../config/env.ts";
+import { LruCache } from "../helpers/lru.ts";
 import type { AvatarEmojiRecord, Database } from "../types/database.ts";
 import type { Bot } from "../types/telegram.ts";
 import type { PostCaptionMeta } from "./caption.ts";
@@ -56,18 +57,18 @@ type AvatarApi = Pick<
 	| "getStickerSet"
 >;
 
-export type AvatarBotInfo = {
+type AvatarBotInfo = {
 	username?: string;
 	active_usernames?: string[];
 };
 
-export type AvatarHydrateContext = {
+type AvatarHydrateContext = {
 	api?: AvatarApi;
 	db?: Database;
 	me?: AvatarBotInfo;
 };
 
-export type AvatarResolverOptions = {
+type AvatarResolverOptions = {
 	ownerId?: number;
 	maxPacks?: number;
 	maxStickersPerPack?: number;
@@ -90,7 +91,9 @@ type AvatarEmojiRow = {
 	last_used_at: number;
 };
 
-const memoryCache = new Map<string, CachedEntry>();
+const memoryCache = new LruCache<string, CachedEntry>(
+	MAX_PACKS * MAX_STICKERS_PER_PACK,
+);
 const inFlight = new Map<string, Promise<string | null>>();
 let packStickerCache = new WeakMap<AvatarApi, Map<string, Sticker[] | null>>();
 let packMutationTail: Promise<void> = Promise.resolve();
@@ -120,7 +123,7 @@ function rowToRecord(row: AvatarEmojiRow): AvatarEmojiRecord {
 	};
 }
 
-export function avatarCacheKey(rawUrl: string): string {
+function avatarCacheKey(rawUrl: string): string {
 	try {
 		const url = new URL(rawUrl.trim());
 		const host = url.hostname.toLowerCase();
@@ -139,13 +142,13 @@ export function avatarCacheKey(rawUrl: string): string {
 	}
 }
 
-export function avatarPackBotUsername(
+function avatarPackBotUsername(
 	me: AvatarBotInfo | undefined,
 ): string | null {
 	return me?.username ?? me?.active_usernames?.[0] ?? null;
 }
 
-export function avatarPackName(packIndex: number, botUsername: string): string {
+function avatarPackName(packIndex: number, botUsername: string): string {
 	return `ummr_avatars_${packIndex}_by_${botUsername.toLowerCase()}`;
 }
 
@@ -273,11 +276,6 @@ function enqueuePackMutation<T>(task: () => Promise<T>): Promise<T> {
 }
 
 function setMemoryCache(key: string, customEmojiId: string, now = Date.now()) {
-	memoryCache.delete(key);
-	if (memoryCache.size >= MAX_PACKS * MAX_STICKERS_PER_PACK) {
-		const oldest = memoryCache.keys().next().value;
-		if (oldest) memoryCache.delete(oldest);
-	}
 	memoryCache.set(key, { customEmojiId, touchedAt: now });
 }
 
@@ -588,8 +586,10 @@ function applyAvatarEmojiIds(
 }
 
 function resolveOwnerId(explicit?: number): number | null {
-	const value = explicit ?? (APP_ENV.ADMIN_ID ? Number(APP_ENV.ADMIN_ID) : NaN);
-	return Number.isSafeInteger(value) && value > 0 ? value : null;
+	const value = explicit ?? APP_ENV.ADMIN_ID;
+	return value !== undefined && Number.isSafeInteger(value) && value > 0
+		? value
+		: null;
 }
 
 export async function hydrateAuthorAvatars<T>(
@@ -618,8 +618,6 @@ export async function hydrateAuthorAvatars<T>(
 	for (const req of requests) {
 		const cached = memoryCache.get(req.key);
 		if (cached) {
-			memoryCache.delete(req.key);
-			memoryCache.set(req.key, cached);
 			resolved.set(req.key, cached.customEmojiId);
 			if (now - cached.touchedAt > LAST_USED_TOUCH_INTERVAL_MS) {
 				cached.touchedAt = now;
@@ -742,8 +740,7 @@ export async function hydrateAuthorAvatars<T>(
 	return posts.map((post) =>
 		post.customEmoji !== false &&
 		post.metadata &&
-		((isMicroblogSource(post.sourceType) &&
-			(post.captionEnabled || Boolean(post.metadata.comments?.length))) ||
+		((isMicroblogSource(post.sourceType) && post.captionEnabled) ||
 			Boolean(post.metadata.comments?.length))
 			? { ...post, metadata: applyAvatarEmojiIds(post.metadata, resolved) }
 			: post,

@@ -1,3 +1,4 @@
+import { watchRouteChange } from "../lib/runtime";
 import { YT_PAGES } from "../lib/settings";
 import { mountStashController } from "../lib/stash-controller";
 import {
@@ -21,24 +22,8 @@ export default defineContentScript({
 			dirtyCardSelector:
 				"ytd-reel-video-renderer, reel-item-view-model, ytd-comment-view-model, ytd-comment-renderer",
 			observeAttributeFilter: ["is-active", "aria-hidden", "href"],
-			onRouteChange(callback) {
-				let lastHref = location.href;
-				const check = () => {
-					if (location.href === lastHref) return;
-					lastHref = location.href;
-					callback();
-				};
-				window.addEventListener("yt-navigate-finish", check);
-				window.addEventListener("yt-navigate-start", check);
-				window.addEventListener("popstate", check);
-				const poll = setInterval(check, 400);
-				return () => {
-					window.removeEventListener("yt-navigate-finish", check);
-					window.removeEventListener("yt-navigate-start", check);
-					window.removeEventListener("popstate", check);
-					clearInterval(poll);
-				};
-			},
+			onRouteChange: (callback) =>
+				watchRouteChange(callback, ["yt-navigate-finish", "yt-navigate-start"]),
 		});
 	},
 });

@@ -1,4 +1,5 @@
 import { Composer } from "grammy";
+import { mapConcurrent } from "../helpers/concurrency.ts";
 
 import { responseCacheQuery } from "../services/cache-media.ts";
 import {
@@ -76,25 +77,14 @@ mediaDownloadController.on(
 				toPrefetch.push({ url: normalized, comments, clip });
 			}
 			if (toPrefetch.length > 0) {
-				let cursor = 0;
-				const worker = async () => {
-					while (cursor < toPrefetch.length) {
-						const entry = toPrefetch[cursor++];
-						await downloadMediaForUrl(entry.url, {
-							slideshowDelay,
-							languages,
-							comments: entry.comments,
-							...(entry.clip && { clip: entry.clip }),
-						}).catch(() => undefined);
-					}
-				};
-				for (
-					let i = 0;
-					i < Math.min(PREFETCH_CONCURRENCY, toPrefetch.length);
-					i++
-				) {
-					void worker();
-				}
+				void mapConcurrent(toPrefetch, PREFETCH_CONCURRENCY, (entry) =>
+					downloadMediaForUrl(entry.url, {
+						slideshowDelay,
+						languages,
+						comments: entry.comments,
+						...(entry.clip && { clip: entry.clip }),
+					}).catch(() => undefined),
+				);
 			}
 		}
 

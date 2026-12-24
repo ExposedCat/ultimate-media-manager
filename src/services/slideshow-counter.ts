@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { type MediaItem, download } from "@postfetch/core";
 
 import { APP_ENV } from "../config/env.ts";
-import { parseFfmpegProbe } from "./video-compress.ts";
+import { isValidJpegThumbnail, runFfmpeg } from "../helpers/ffmpeg.ts";
 
 const FONTS_DIR = fileURLToPath(new URL("../assets/fonts", import.meta.url));
 const COUNTER_FONT_NAME = "Inter SemiBold";
@@ -17,7 +17,7 @@ const DEFAULT_SLIDESHOW_WIDTH = 720;
 const DEFAULT_SLIDESHOW_HEIGHT = 1280;
 const CYCLE_ROUNDING_EPSILON = 0.0001;
 
-export type SlideshowCounterLayout = {
+type SlideshowCounterLayout = {
 	x: number;
 	y: number;
 	width: number;
@@ -26,7 +26,7 @@ export type SlideshowCounterLayout = {
 	fontSize: number;
 };
 
-export type SlideshowCounterSegment = {
+type SlideshowCounterSegment = {
 	current: number;
 	total: number;
 	start: number;
@@ -48,7 +48,7 @@ function estimateCounterTextWidth(
 	return width;
 }
 
-export function computeCounterLayout(
+function computeCounterLayout(
 	videoWidth: number,
 	videoHeight: number,
 	slideCount: number,
@@ -78,7 +78,7 @@ export function computeCounterLayout(
 	};
 }
 
-export function computeCounterSegments(
+function computeCounterSegments(
 	duration: number,
 	slideCount: number,
 	delaySeconds?: number,
@@ -162,7 +162,7 @@ function formatCounterText(current: number, total: number): string {
 	return `${headRun}{\\1c&HFFFFFF&\\1a&H00&\\fsp2.0}${tail}{\\1a&H7A&\\fsp2.0}/{\\1a&H28&\\fsp0.5}${total}`;
 }
 
-export function buildSlideshowCounterAss(options: {
+function buildSlideshowCounterAss(options: {
 	width: number;
 	height: number;
 	duration: number;
@@ -241,153 +241,13 @@ function escapeFilterPath(path: string): string {
 		.replace(/\]/g, "\\]");
 }
 
-async function runFfmpeg(
-	ffmpegPath: string,
-	args: string[],
-): Promise<{ exitCode: number; stderr: string }> {
-	const proc = Bun.spawn([ffmpegPath, ...args], {
-		stdout: "ignore",
-		stderr: "pipe",
-	});
-	const [stderr, exitCode] = await Promise.all([
-		new Response(proc.stderr).text(),
-		proc.exited,
-	]);
-	return { exitCode, stderr };
-}
-
-export type SlideshowCounterVideo = {
+type SlideshowCounterVideo = {
 	data: Uint8Array;
 	thumbnail: Uint8Array;
 	width: number;
 	height: number;
 	duration: number;
 };
-
-function validThumbnail(bytes: Uint8Array): boolean {
-	return (
-		bytes.length >= 4 &&
-		bytes.length < 200_000 &&
-		bytes[0] === 0xff &&
-		bytes[1] === 0xd8 &&
-		bytes[bytes.length - 2] === 0xff &&
-		bytes[bytes.length - 1] === 0xd9
-	);
-}
-
-export async function addSlideshowCounterVideo(
-	video: Blob,
-	options: {
-		slideCount: number;
-		delaySeconds?: number;
-		ffmpegPath?: string;
-	},
-): Promise<SlideshowCounterVideo> {
-	if (!Number.isInteger(options.slideCount) || options.slideCount < 1) {
-		throw new Error("slideCount must be a positive integer");
-	}
-	const ffmpegPath = options.ffmpegPath ?? APP_ENV.FFMPEG_PATH;
-	const directory = await mkdtemp(join(tmpdir(), "umm-slideshow-counter-"));
-	try {
-		const inputPath = join(directory, "input.mp4");
-		const assPath = join(directory, "counter.ass");
-		const outputPath = join(directory, "output.mp4");
-		const thumbnailPath = join(directory, "thumbnail.jpg");
-
-		await Bun.write(inputPath, await video.arrayBuffer());
-
-		const probe = await runFfmpeg(ffmpegPath, [
-			"-nostdin",
-			"-hide_banner",
-			"-i",
-			inputPath,
-		]);
-		const info = parseFfmpegProbe(probe.stderr);
-		if (!info) {
-			throw new Error(`Slideshow counter probe failed: ${probe.stderr}`);
-		}
-
-		const ass = buildSlideshowCounterAss({
-			width: info.width,
-			height: info.height,
-			duration: info.duration,
-			slideCount: options.slideCount,
-			delaySeconds: options.delaySeconds,
-		});
-		await Bun.write(assPath, ass);
-
-		const assFilter = `ass=filename='${escapeFilterPath(assPath)}':fontsdir='${escapeFilterPath(FONTS_DIR)}'`;
-		const filterComplex = `[0:v:0]${assFilter},split=2[vmain][vthumb];[vthumb]scale=320:320:force_original_aspect_ratio=decrease[thumb]`;
-		const encoded = await runFfmpeg(ffmpegPath, [
-			"-nostdin",
-			"-hide_banner",
-			"-loglevel",
-			"error",
-			"-y",
-			"-i",
-			inputPath,
-			"-filter_complex",
-			filterComplex,
-			"-map",
-			"[vmain]",
-			"-map",
-			"0:a?",
-			"-c:v",
-			"libx264",
-			"-preset",
-			"veryfast",
-			"-crf",
-			"20",
-			"-pix_fmt",
-			"yuv420p",
-			"-c:a",
-			"copy",
-			"-movflags",
-			"+faststart",
-			"-avoid_negative_ts",
-			"make_zero",
-			"-use_editlist",
-			"0",
-			outputPath,
-			"-map",
-			"[thumb]",
-			"-frames:v",
-			"1",
-			"-c:v",
-			"mjpeg",
-			"-q:v",
-			"5",
-			thumbnailPath,
-		]);
-		if (encoded.exitCode !== 0) {
-			throw new Error(`Slideshow counter overlay failed: ${encoded.stderr}`);
-		}
-
-		const [bytes, thumbnail] = await Promise.all([
-			Bun.file(outputPath)
-				.arrayBuffer()
-				.then((buf) => new Uint8Array(buf)),
-			Bun.file(thumbnailPath)
-				.arrayBuffer()
-				.then((buf) => new Uint8Array(buf)),
-		]);
-		if (bytes.length === 0) {
-			throw new Error("Slideshow counter overlay produced an empty file");
-		}
-		if (!validThumbnail(thumbnail)) {
-			throw new Error("Slideshow counter thumbnail extraction failed");
-		}
-		return {
-			data: bytes,
-			thumbnail,
-			width: info.width,
-			height: info.height,
-			duration: Math.ceil(info.duration),
-		};
-	} finally {
-		await rm(directory, { recursive: true, force: true });
-	}
-}
 
 async function probeAudioDuration(
 	ffmpegPath: string,
@@ -809,7 +669,7 @@ export async function buildSlideshowWithCounter(
 		if (data.length === 0) {
 			throw new Error("Audio slider video encoding produced an empty file");
 		}
-		if (!validThumbnail(thumbnail)) {
+		if (!isValidJpegThumbnail(thumbnail)) {
 			throw new Error("Slideshow counter thumbnail extraction failed");
 		}
 		return {
@@ -822,16 +682,4 @@ export async function buildSlideshowWithCounter(
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
-}
-
-export async function addSlideshowCounter(
-	video: Blob,
-	options: {
-		slideCount: number;
-		delaySeconds?: number;
-		ffmpegPath?: string;
-	},
-): Promise<Blob> {
-	const result = await addSlideshowCounterVideo(video, options);
-	return new Blob([result.data.slice().buffer], { type: "video/mp4" });
 }

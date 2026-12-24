@@ -2,12 +2,10 @@ import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
 
 import { APP_ENV } from "../src/config/env.ts";
-import { TELEGRAM_MAX_UPLOAD_BYTES } from "../src/services/rich-media-upload.ts";
 import {
-	MIN_VIDEO_BITRATE_BPS,
 	compressVideoToFit,
 	parseFfmpegProbe,
-	planVideoCompression,
+	prepareDownloadedMp4,
 } from "../src/services/video-compress.ts";
 
 function findMp4BoxOffset(bytes: Uint8Array, boxType: string): number {
@@ -43,116 +41,37 @@ function findMp4BoxOffset(bytes: Uint8Array, boxType: string): number {
 	return -1;
 }
 
-test("planVideoCompression preserves 1080p and copies low-bitrate AAC for short clips", () => {
-	const plan = planVideoCompression(
-		{
-			duration: 120,
-			width: 1920,
-			height: 1080,
-			fps: 30,
-			hasAudio: true,
-			audioCodec: "aac",
-			audioBitrate: 96_000,
-		},
-		TELEGRAM_MAX_UPLOAD_BYTES,
+test("prepareDownloadedMp4 skips remux when bytes exceed skipRemuxAboveBytes", async () => {
+	const generated = Bun.spawnSync(
+		[
+			APP_ENV.FFMPEG_PATH,
+			"-hide_banner",
+			"-loglevel",
+			"error",
+			"-f",
+			"lavfi",
+			"-i",
+			"color=size=64x64:duration=1",
+			"-c:v",
+			"mpeg4",
+			"-f",
+			"mp4",
+			"-movflags",
+			"frag_keyframe+empty_moov",
+			"pipe:1",
+		],
+		{ stdout: "pipe", stderr: "pipe" },
 	);
-	assert(plan);
-	expect(plan.width).toBe(1920);
-	expect(plan.height).toBe(1080);
-	expect(plan.scaled).toBe(false);
-	expect(plan.audioCopy).toBe(true);
-	expect(plan.audioBitrate).toBe(96_000);
-	expect(plan.fpsCap).toBeUndefined();
-	expect(plan.preset).toBe("medium");
-	expect(plan.videoBitrate).toBeGreaterThan(2_500_000);
-});
-
-test("planVideoCompression scales vertical 60fps reels by short edge and caps fps at 30", () => {
-	const plan = planVideoCompression(
-		{
-			duration: 300,
-			width: 1080,
-			height: 1920,
-			fps: 60,
-			hasAudio: true,
-			audioCodec: "opus",
-			audioBitrate: 192_000,
-		},
-		TELEGRAM_MAX_UPLOAD_BYTES,
-	);
-	assert(plan);
-	expect(plan.width).toBe(720);
-	expect(plan.height).toBe(1280);
-	expect(plan.scaled).toBe(true);
-	expect(plan.fpsCap).toBe(30);
-	expect(plan.audioCopy).toBe(false);
-	expect(plan.audioBitrate).toBe(96_000);
-	expect(plan.preset).toBe("fast");
-});
-
-test("planVideoCompression scales long videos to 360p short edge with fast preset", () => {
-	const plan = planVideoCompression(
-		{
-			duration: 1231,
-			width: 1280,
-			height: 704,
-			fps: 24,
-			hasAudio: true,
-			audioCodec: "aac",
-			audioBitrate: 67_000,
-		},
-		TELEGRAM_MAX_UPLOAD_BYTES,
-	);
-	assert(plan);
-	expect(plan.width).toBe(654);
-	expect(plan.height).toBe(360);
-	expect(plan.width % 2).toBe(0);
-	expect(plan.height % 2).toBe(0);
-	expect(plan.scaled).toBe(true);
-	expect(plan.audioCopy).toBe(false);
-	expect(plan.audioBitrate).toBe(48_000);
-	expect(plan.preset).toBe("veryfast");
-	expect(plan.videoBitrate).toBeGreaterThan(MIN_VIDEO_BITRATE_BPS);
-});
-
-test("planVideoCompression gives full budget to video when there is no audio", () => {
-	const withAudio = planVideoCompression(
-		{
-			duration: 600,
-			width: 1280,
-			height: 720,
-			hasAudio: true,
-			audioCodec: "aac",
-			audioBitrate: 128_000,
-		},
-		TELEGRAM_MAX_UPLOAD_BYTES,
-	);
-	const silent = planVideoCompression(
-		{
-			duration: 600,
-			width: 1280,
-			height: 720,
-			hasAudio: false,
-		},
-		TELEGRAM_MAX_UPLOAD_BYTES,
-	);
-	assert(withAudio && silent);
-	expect(silent.hasAudio).toBe(false);
-	expect(silent.audioBitrate).toBe(0);
-	expect(silent.videoBitrate).toBeGreaterThan(withAudio.videoBitrate);
-});
-
-test("planVideoCompression returns null when duration makes video bitrate infeasible", () => {
-	const plan = planVideoCompression(
-		{
-			duration: 10_800,
-			width: 1920,
-			height: 1080,
-			hasAudio: true,
-		},
-		TELEGRAM_MAX_UPLOAD_BYTES,
-	);
-	expect(plan).toBeNull();
+	assert(generated.success);
+	const raw = new Uint8Array(generated.stdout);
+	const prepared = await prepareDownloadedMp4(raw, {
+		skipRemuxAboveBytes: 1,
+	});
+	assert(prepared);
+	expect(prepared.data).toBe(raw);
+	expect(prepared.width).toEqual(64);
+	expect(prepared.height).toEqual(64);
+	expect(prepared.thumbnail.slice(0, 2)).toEqual(Uint8Array.of(0xff, 0xd8));
 });
 
 test("parseFfmpegProbe parses metadata and swaps dimensions for 90-degree rotation", () => {

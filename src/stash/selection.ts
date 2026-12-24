@@ -159,25 +159,20 @@ function mergeComments(
 
 export function parseShare(value: unknown): ShareRequest | null {
 	if (!value || typeof value !== "object") return null;
-	const { id, chatId, posts, urls } = value as Record<string, unknown>;
-	// Installed copies of the previous extension provide only permalinks.
-	const items =
-		posts === undefined && Array.isArray(urls)
-			? urls.map((url) => ({ url }))
-			: posts;
+	const { id, chatId, posts } = value as Record<string, unknown>;
 	if (
 		typeof id !== "string" ||
 		!shareId.test(id) ||
 		typeof chatId !== "number" ||
 		!Number.isSafeInteger(chatId) ||
 		!chatId ||
-		!Array.isArray(items) ||
-		!items.length ||
-		items.length > 20
+		!Array.isArray(posts) ||
+		!posts.length ||
+		posts.length > 20
 	)
 		return null;
 	const selection = new Map<string, SelectedPost>();
-	for (const item of items) {
+	for (const item of posts) {
 		if (!item || typeof item !== "object") return null;
 		const { url, media = [], hasVideo = false, comments } = item as Record<
 			string,

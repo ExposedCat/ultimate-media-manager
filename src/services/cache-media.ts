@@ -37,7 +37,7 @@ export async function cacheDownloadedMedia(
 
 	const richMedia = await prepareDownloadedRichMedia(media);
 	const sentMessage = await ctx.api.sendRichMessage(
-		Number(APP_ENV.CACHE_CHAT_ID),
+		APP_ENV.CACHE_CHAT_ID,
 		buildRichMessage({
 			baseHtml: "",
 			captionEnabled: false,

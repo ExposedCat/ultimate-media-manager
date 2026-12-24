@@ -12,7 +12,7 @@ const account = { id: 1, name: "Scout" };
 const first = "https://x.com/one/status/11";
 const quote = "https://x.com/two/status/12";
 
-test("Stash validates attachments and preserves selection order from current and previous extensions", () => {
+test("Stash validates attachments and preserves selection order", () => {
 	const photo = "https://pbs.twimg.com/media/photo?format=jpg&name=small";
 	const share = parseShare({
 		...request,
@@ -25,7 +25,6 @@ test("Stash validates attachments and preserves selection order from current and
 	assert(share);
 	expect(share.posts.map((p) => p.url)).toEqual([first, quote]);
 	expect(share.posts[0].media).toEqual([photo]);
-	expect(parseShare({ ...request, urls: [quote, first] })?.posts.map((p) => p.url)).toEqual([quote, first]);
 	for (const src of [
 		"blob:https://x.com/123",
 		"https://pbs.twimg.com.example/media/photo",
@@ -201,6 +200,55 @@ test("Stash coalesces chat discovery per account and checks current access on se
 		expect(scans).toEqual(3);
 		allowed = true;
 		expect((await chats.list(account, true)).map((chat) => chat.id)).toEqual([-101]);
+	} finally {
+		db.close();
+	}
+});
+
+test("StashChats caches chat metadata across users and openDatabase prunes expired stash rows", async () => {
+	const db = openDatabase(":memory:");
+	try {
+		db.sqlite
+			.query("INSERT INTO chats (chat_id, title, settings) VALUES (?, ?, ?)")
+			.run(-201, "Shared Group", JSON.stringify(DEFAULT_SETTINGS));
+		let getChatCalls = 0;
+		const bot = {
+			botInfo: { id: 99 },
+			api: {
+				getChatMember: () => ({ status: "member" }),
+				getChat: () => {
+					getChatCalls++;
+					return { type: "supergroup", title: "Shared Group" };
+				},
+			},
+		} as unknown as Bot;
+		const chats = new StashChats(db, bot, -999);
+		expect((await chats.list({ id: 1, name: "A" })).length).toEqual(1);
+		expect((await chats.list({ id: 2, name: "B" })).length).toEqual(1);
+		expect(getChatCalls).toEqual(1);
+
+		const now = 2_000_000_000_000;
+		db.sqlite
+			.query(
+				"INSERT INTO stash_sessions (id, account, expires_at) VALUES (?, '{}', ?), (?, '{}', ?)",
+			)
+			.run("old", now - 1, "fresh", now + 10_000);
+		db.sqlite
+			.query(
+				"INSERT INTO stash_shares (id, chat_id, posts, sort_order, state, expires_at) VALUES (?, -1, '[]', 1, 'sent', ?), (?, -1, '[]', 2, 'queued', NULL)",
+			)
+			.run("old-share", now - 1, "queued-share");
+		db.cleanupExpired(now);
+		expect(
+			db.sqlite
+				.query<{ c: number }, []>("SELECT COUNT(*) AS c FROM stash_sessions")
+				.get()?.c,
+		).toEqual(1);
+		expect(
+			db.sqlite
+				.query<{ c: number }, []>("SELECT COUNT(*) AS c FROM stash_shares")
+				.get()?.c,
+		).toEqual(1);
 	} finally {
 		db.close();
 	}

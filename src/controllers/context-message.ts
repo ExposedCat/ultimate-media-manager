@@ -27,15 +27,7 @@ function isGuestReplyToBotMessage(ctx: CustomContext) {
 
 function getContextUrlSource(ctx: CustomContext) {
 	const message = ctx.msg;
-	if (!message) {
-		return null;
-	}
-
-	if (isGuestReplyToBotMessage(ctx)) {
-		return null;
-	}
-
-	if (!ctx.guestMessage && !isBotMentioned(message, ctx.me.username)) {
+	if (!message || isGuestReplyToBotMessage(ctx)) {
 		return null;
 	}
 

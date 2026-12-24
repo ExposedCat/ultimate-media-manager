@@ -1,11 +1,10 @@
-// TODO: Use path aliases
 import type { RunnerHandle } from "@grammyjs/runner";
 import { createStashHandler } from "../stash/server.ts";
 import type { Database } from "../types/database.ts";
 
 import { startBot } from "./bot.ts";
 import { connectToDb } from "./database.ts";
-import { APP_ENV } from "./env.ts";
+import { validateEnv } from "./env.ts";
 import {
 	type HealthServer,
 	startHealthServer,
@@ -42,7 +41,7 @@ function setupShutdown(
 
 export async function startApp() {
 	try {
-		void APP_ENV;
+		validateEnv();
 	} catch (error) {
 		console.error("Error occurred while loading environment:", error);
 		process.exit(1);
@@ -52,7 +51,7 @@ export async function startApp() {
 		const { database } = connectToDb();
 		try {
 			const { bot, runner, i18n } = await startBot(database);
-			const stashHandler = await createStashHandler(database, bot, i18n);
+			const stashHandler = createStashHandler(database, bot, i18n);
 			const healthServer = startHealthServer(stashHandler);
 			setupShutdown(runner, database, healthServer);
 			runner.task()?.catch((error) => {

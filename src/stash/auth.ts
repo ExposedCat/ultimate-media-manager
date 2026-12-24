@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { LruCache } from "../helpers/lru.ts";
 import type { Database } from "../types/database.ts";
 
 export type StashAccount = {
@@ -14,12 +15,6 @@ type SessionRow = {
 
 type LoginRow = {
 	verifier: string;
-};
-
-type CachedSession = {
-	account: StashAccount;
-	expiresAt: number;
-	cachedUntil: number;
 };
 
 const TELEGRAM = "https://oauth.telegram.org";
@@ -46,7 +41,7 @@ async function hash(value: string) {
 	);
 }
 
-export function validToken(value: string | null | undefined): value is string {
+function validToken(value: string | null | undefined): value is string {
 	return typeof value === "string" && /^[\w-]{43}$/.test(value);
 }
 
@@ -66,7 +61,9 @@ export class StashAuth {
 	private readonly sessionName: string;
 	private readonly loginName: string;
 	private readonly callback: string;
-	private readonly sessionCache = new Map<string, CachedSession>();
+	private readonly sessionCache = new LruCache<string, StashAccount>(
+		MAX_SESSION_CACHE_ENTRIES,
+	);
 
 	constructor(
 		private readonly db: Database,
@@ -84,8 +81,6 @@ export class StashAuth {
 		return Boolean(this.secret);
 	}
 
-	async init() {}
-
 	private cookie(name: string, value: string, seconds: number) {
 		return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${this.secure ? "; Secure" : ""}`;
 	}
@@ -96,33 +91,13 @@ export class StashAuth {
 			: readCookie(request, this.sessionName);
 	}
 
-	private cacheSession(tokenHash: string, account: StashAccount, expiresAt: number) {
-		this.sessionCache.delete(tokenHash);
-		if (this.sessionCache.size >= MAX_SESSION_CACHE_ENTRIES) {
-			const oldest = this.sessionCache.keys().next().value;
-			if (oldest) this.sessionCache.delete(oldest);
-		}
-		this.sessionCache.set(tokenHash, {
-			account,
-			expiresAt,
-			cachedUntil: Math.min(expiresAt, Date.now() + SESSION_CACHE_TTL_MS),
-		});
-	}
-
 	async account(request: Request, extension = false) {
 		const token = this.sessionToken(request, extension);
 		if (!validToken(token)) return null;
 		const tokenHash = await hash(token);
 		const now = Date.now();
-		const cached = this.sessionCache.get(tokenHash);
-		if (cached) {
-			if (now < cached.cachedUntil && now < cached.expiresAt) {
-				this.sessionCache.delete(tokenHash);
-				this.sessionCache.set(tokenHash, cached);
-				return cached.account;
-			}
-			this.sessionCache.delete(tokenHash);
-		}
+		const cached = this.sessionCache.get(tokenHash, now);
+		if (cached) return cached;
 		const row = this.db.sqlite
 			.query<SessionRow, [string, number]>(
 				"SELECT account, expires_at FROM stash_sessions WHERE id = ? AND expires_at > ?",
@@ -130,7 +105,12 @@ export class StashAuth {
 			.get(tokenHash, now);
 		if (!row) return null;
 		const account = JSON.parse(row.account) as StashAccount;
-		this.cacheSession(tokenHash, account, row.expires_at);
+		this.sessionCache.set(
+			tokenHash,
+			account,
+			Math.min(row.expires_at - now, SESSION_CACHE_TTL_MS),
+			now,
+		);
 		return account;
 	}
 
@@ -254,7 +234,11 @@ export class StashAuth {
 				"INSERT INTO stash_sessions (id, account, expires_at) VALUES (?, ?, ?)",
 			)
 			.run(tokenHash, JSON.stringify(account), expiresAt);
-		this.cacheSession(tokenHash, account, expiresAt);
+		this.sessionCache.set(
+			tokenHash,
+			account,
+			Math.min(SESSION_SECONDS * 1000, SESSION_CACHE_TTL_MS),
+		);
 		return [
 			this.cookie(this.sessionName, token, SESSION_SECONDS),
 			this.cookie(this.loginName, "", 0),

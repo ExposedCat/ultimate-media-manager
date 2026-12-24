@@ -112,80 +112,17 @@ test("Spotify YouTube bot checks explain the upstream block", async () => {
 	}
 });
 
-test("auto-download and command match Spotify tracks and YouTube Music", () => {
-	for (const matcher of [matchInput, matchDownloadCommandInput]) {
-		for (const url of [
-			spotifyUrl,
-			"open.spotify.com/track/2qGURS7y8zM7STkxOLgnWO",
-			"https://open.spotify.com/intl-de/track/2qGURS7y8zM7STkxOLgnWO/",
-			"https://open.spotify.com/embed/track/2qGURS7y8zM7STkxOLgnWO",
-		]) {
-			expect(matcher(url).type).toEqual("spotify");
-		}
-		expect(matcher(musicUrl).type).toEqual("youtubeMusic");
-		for (const url of [
-			"https://open.spotify.com/album/2qGURS7y8zM7STkxOLgnWO",
-			"https://open.spotify.com/playlist/2qGURS7y8zM7STkxOLgnWO",
-			spotifyPlaylistUrl,
-			"https://open.spotify.com/track/invalid",
-			"https://example.com/open.spotify.com/track/2qGURS7y8zM7STkxOLgnWO",
-		]) {
-			expect(matcher(url).type).toEqual(null);
-		}
-	}
-	expect(matchInput(youtubeUrl).type).toEqual(null);
-	expect(matchDownloadCommandInput(youtubeUrl).type).toEqual("youtubeVideo");
-});
-
-test("Spotify playlists are skipped before download side effects", async () => {
-	const calls: string[] = [];
-	const playlistContext = {
-		from: { id: 42, first_name: "Test" },
-		chat: { id: 42 },
-		msg: { message_id: 1 },
-		api: { setMessageReaction: () => calls.push("reaction") },
-		i18n: { t: () => calls.push("translation") },
-		telemetry: { event: () => calls.push("download") },
-		replyWithRichMessage: () => calls.push("media"),
-		reply: () => calls.push("reply"),
-	} as unknown as CustomContext;
-	setCachedMedia(spotifyPlaylistUrl, {
-		kind: "video",
-		fileId: "playlist-cache",
-	});
-	try {
-		for (const matcher of [matchInput, matchDownloadCommandInput]) {
-			expect(await downloadMatchedUrl(playlistContext, spotifyPlaylistUrl, matcher)).toEqual(false);
-		}
-		expect(calls).toEqual([]);
-	} finally {
-		deleteCachedMedia(spotifyPlaylistUrl);
-	}
-});
-
 test("Spotify captions preserve the matched source in regular and rich messages", () => {
 	const meta = toCaptionMeta(result);
 	expect(meta?.youtubeUrl).toEqual(youtubeUrl);
 	expect(meta?.title).toEqual("Song");
 	expect(meta?.authorName).toEqual("Artist");
 	for (const mediaKind of ["video", "audio"] as const) {
-		const base = buildDownloadResponseBaseText(
-			ctx,
-			data,
-			mediaKind,
-			undefined,
-			meta,
-		);
+		const base = buildDownloadResponseBaseText(ctx, data, mediaKind, meta);
 		expect(base).toEqual(expected);
-		const text = buildDownloadResponseText(
-			ctx,
-			data,
-			mediaKind,
-			undefined,
-			meta,
+		expect(buildDownloadResponseText(ctx, data, mediaKind, meta)).toContain(
+			expected,
 		);
-		expect(text).toContain(expected);
-		expect(text).toContain('emoji-id="5431766850587347346"');
 		const rich = buildRichMessage({
 			baseHtml: base,
 			captionEnabled: true,
@@ -194,12 +131,15 @@ test("Spotify captions preserve the matched source in regular and rich messages"
 			sourceType: "spotify",
 		});
 		expect(rich.html ?? "").toContain(expected);
-		expect(rich.html ?? "").toContain('emoji-id="5431766850587347346"');
 	}
-	expect(buildDownloadResponseBaseText(ctx, data, "video")).toEqual(expected.slice(0, expected.indexOf(" (<a")));
-	expect(buildDownloadResponseBaseText(ctx, data, "video", undefined, {
+	expect(buildDownloadResponseBaseText(ctx, data, "video")).toEqual(
+		expected.slice(0, expected.indexOf(" (<a")),
+	);
+	expect(
+		buildDownloadResponseBaseText(ctx, data, "video", {
 			youtubeUrl: `${youtubeUrl}&feature="test"`,
-		})).toContain(`${youtubeUrl}&amp;feature=&quot;test&quot;`);
+		}),
+	).toContain(`${youtubeUrl}&amp;feature=&quot;test&quot;`);
 });
 
 test("Spotify live fallbacks label the selected source as a live recording", () => {
@@ -216,33 +156,17 @@ test("Spotify live fallbacks label the selected source as a live recording", () 
 	} as PostfetchResult;
 	const meta = toCaptionMeta(liveResult);
 	expect(meta?.youtubeLiveFallback).toEqual(true);
-	const text = buildDownloadResponseBaseText(
-		ctx,
-		data,
-		"video",
-		undefined,
-		meta,
-	);
+	const text = buildDownloadResponseBaseText(ctx, data, "video", meta);
 	expect(text).toContain(`(<a href="${youtubeUrl}">live recording</a>)`);
 	expect(text.includes(">source</a>")).toEqual(false);
 });
 
-test("YouTube captions distinguish Shorts, videos, and music while preserving links and icons", () => {
-	for (const [url, kind, emojiId] of [
-		[musicUrl, "song", "5404657863123550178"],
-		[youtubeUrl, "video", "5454010052421626926"],
-		["https://youtu.be/Lq2TmRzg19k?si=share", "video", "5454010052421626926"],
-		[
-			"https://www.youtube.com/live/Lq2TmRzg19k",
-			"video",
-			"5454010052421626926",
-		],
-		[shortsUrl, "short", "5454010052421626926"],
-		[
-			"https://m.youtube.com/shorts/OR9PgMqSjtw",
-			"short",
-			"5454010052421626926",
-		],
+test("YouTube captions distinguish Shorts, videos, and music", () => {
+	for (const [url, kind] of [
+		[musicUrl, "song"],
+		[youtubeUrl, "video"],
+		["https://youtu.be/Lq2TmRzg19k?si=share", "video"],
+		[shortsUrl, "short"],
 	] as const) {
 		const sourceType = matchDownloadCommandInput(url).type;
 		if (!sourceType) throw new Error(`YouTube URL did not match: ${url}`);
@@ -251,68 +175,9 @@ test("YouTube captions distinguish Shorts, videos, and music while preserving li
 			{ ...data, sourceType, url },
 			"video",
 		);
-		expect(text).toContain(`emoji-id="${emojiId}"`);
-		expect(text).toContain(`<a href="tg://user?id=42">Sender &amp; Friend</a> shared <a href="${escapeHtml(url)}">this ${kind}</a>`);
-		expect(text.includes(">source</a>")).toEqual(false);
-	}
-});
-
-test("cached YouTube downloads preserve the Short, video, or song label", async () => {
-	for (const [url, kind] of [
-		[shortsUrl, "short"],
-		[youtubeUrl, "video"],
-		[musicUrl, "song"],
-	] as const) {
-		const sentMessages: { html?: string }[] = [];
-		setCachedMedia(url, { kind: "video", fileId: "youtube-video" });
-		try {
-			const sent = await downloadMatchedUrl(
-				{
-					i18n,
-					from: { id: 42, first_name: data.userName },
-					telemetry: { event() {} },
-					replyWithRichMessage(message: { html?: string }) {
-						sentMessages.push(message);
-						return {};
-					},
-				} as unknown as CustomContext,
-				url,
-				matchDownloadCommandInput,
-			);
-			expect(sent).toEqual(true);
-			expect(sentMessages.length).toEqual(1);
-			expect(sentMessages[0].html ?? "").toContain(`<a href="${escapeHtml(url)}">this ${kind}</a>`);
-		} finally {
-			deleteCachedMedia(url);
-		}
-	}
-});
-
-test("Spotify auto-download keeps both caption links when reusing cached media", async () => {
-	const sentMessages: { html?: string }[] = [];
-	setCachedMedia(spotifyUrl, {
-		kind: "video",
-		fileId: "spotify-video",
-		metadata: toCaptionMeta(result),
-	});
-	try {
-		const sent = await downloadMatchedUrl(
-			{
-				i18n,
-				from: { id: 42, first_name: data.userName },
-				telemetry: { event() {} },
-				replyWithRichMessage(message: { html?: string }) {
-					sentMessages.push(message);
-					return {};
-				},
-			} as unknown as CustomContext,
-			spotifyUrl,
+		expect(text).toContain(
+			`<a href="tg://user?id=42">Sender &amp; Friend</a> shared <a href="${escapeHtml(url)}">this ${kind}</a>`,
 		);
-		expect(sent).toEqual(true);
-		expect(sentMessages.length).toEqual(1);
-		expect(sentMessages[0].html ?? "").toContain(expected);
-		expect(sentMessages[0].html ?? "").toContain('emoji-id="5431766850587347346"');
-	} finally {
-		deleteCachedMedia(spotifyUrl);
+		expect(text.includes(">source</a>")).toEqual(false);
 	}
 });

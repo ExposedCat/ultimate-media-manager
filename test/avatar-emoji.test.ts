@@ -3,16 +3,14 @@ import type { InputSticker, Sticker } from "grammy/types";
 
 import { openDatabase } from "../src/config/database.ts";
 import {
-	type AvatarHydrateContext,
-	avatarCacheKey,
-	avatarPackBotUsername,
-	avatarPackName,
 	clearAvatarEmojiMemoryCache,
 	hydrateAuthorAvatars,
 	renderCircularAvatarPng,
 } from "../src/services/avatar-emoji.ts";
 import type { RichMessageData } from "../src/services/rich-message.ts";
 import type { AvatarEmojiRecord } from "../src/types/database.ts";
+
+type AvatarHydrateContext = Parameters<typeof hydrateAuthorAvatars>[0];
 
 const TINY_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -152,38 +150,6 @@ beforeEach(() => {
 	clearAvatarEmojiMemoryCache();
 });
 
-test("avatarCacheKey strips rotating CDN query params for X and Threads", () => {
-	expect(
-		avatarCacheKey(
-			"https://scontent-iad3-1.cdninstagram.com/v/t51.2885-19/12345_n.jpg?stp=dst-jpg&_nc_cat=101&oh=abc&oe=def",
-		),
-	).toEqual("scontent-iad3-1.cdninstagram.com/v/t51.2885-19/12345_n.jpg");
-	expect(
-		avatarCacheKey(
-			"https://pbs.twimg.com/profile_images/42/photo_200x200.jpg?name=orig",
-		),
-	).toEqual("pbs.twimg.com/profile_images/42/photo_200x200.jpg");
-	expect(
-		avatarCacheKey("https://example.com/avatar.png?v=2#frag"),
-	).toEqual("https://example.com/avatar.png?v=2");
-});
-
-test("avatarPackBotUsername uses primary username for Telegram sticker set suffix", () => {
-	expect(
-		avatarPackBotUsername({
-			username: "MediaViewApp",
-			active_usernames: ["MediaViewApp", "UMMRobot"],
-		}),
-	).toEqual("MediaViewApp");
-	expect(
-		avatarPackBotUsername({ active_usernames: ["PrimaryBot", "AltBot"] }),
-	).toEqual("PrimaryBot");
-	expect(avatarPackBotUsername(undefined)).toBeNull();
-	expect(avatarPackName(1, "MediaViewApp")).toEqual(
-		"ummr_avatars_1_by_mediaviewapp",
-	);
-});
-
 test("renderCircularAvatarPng produces a 100x100 RGBA PNG with circular alpha mask", async () => {
 	const inputProc = Bun.spawn(
 		[
@@ -312,11 +278,11 @@ test("hydrateAuthorAvatars creates pack, caches in memory and DB, and deduplicat
 	expect(tg.calls).toEqual([
 		{
 			method: "createNewStickerSet",
-			packName: avatarPackName(1, "MediaViewApp"),
+			packName: "ummr_avatars_1_by_mediaviewapp",
 		},
 		{
 			method: "addStickerToSet",
-			packName: avatarPackName(1, "MediaViewApp"),
+			packName: "ummr_avatars_1_by_mediaviewapp",
 		},
 	]);
 	expect(hydrated[0]?.metadata?.authorAvatarEmojiId).toEqual("emoji_1");
@@ -379,8 +345,8 @@ test("hydrateAuthorAvatars rolls across packs and evicts LRU stickers when full"
 		);
 	}
 
-	expect(tg.packs.get(avatarPackName(1, "TestBot"))?.length).toEqual(2);
-	expect(tg.packs.get(avatarPackName(2, "TestBot"))?.length).toEqual(2);
+	expect(tg.packs.get("ummr_avatars_1_by_testbot")?.length).toEqual(2);
+	expect(tg.packs.get("ummr_avatars_2_by_testbot")?.length).toEqual(2);
 
 	expect(testDb.has("pbs.twimg.com/profile_images/2/a.jpg")).toEqual(true);
 	testDb.setLastUsedAt("pbs.twimg.com/profile_images/2/a.jpg", new Date(1_000));
@@ -402,7 +368,7 @@ test("hydrateAuthorAvatars rolls across packs and evicts LRU stickers when full"
 	expect(testDb.has("pbs.twimg.com/profile_images/5/a.jpg")).toEqual(true);
 	expect(tg.calls.at(-1)).toEqual({
 		method: "replaceStickerInSet",
-		packName: avatarPackName(1, "TestBot"),
+		packName: "ummr_avatars_1_by_testbot",
 		replacedFileId: "file_2",
 	});
 });

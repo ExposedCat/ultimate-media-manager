@@ -5,7 +5,6 @@ import { dirname } from "node:path";
 import type { Database } from "../types/database.ts";
 import { APP_ENV } from "./env.ts";
 
-export const DEVELOPER_NOTICE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
 
 const SCHEMA_SQL = `
@@ -19,24 +18,6 @@ CREATE TABLE IF NOT EXISTS user_settings (
 	user_id INTEGER PRIMARY KEY,
 	settings TEXT NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS developer_notice_counters (
-	chat_id INTEGER PRIMARY KEY,
-	day TEXT NOT NULL,
-	media_count INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS developer_notices (
-	id TEXT PRIMARY KEY,
-	chat_id INTEGER NOT NULL,
-	chat_type TEXT NOT NULL,
-	mode TEXT NOT NULL,
-	sent_at INTEGER NOT NULL,
-	dismissed_at INTEGER,
-	clean_message TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_developer_notices_sent_at
-	ON developer_notices (sent_at);
 
 CREATE TABLE IF NOT EXISTS avatar_emojis (
 	id TEXT PRIMARY KEY,
@@ -111,9 +92,6 @@ export function openDatabase(path: string, startCleanupTimer = path !== ":memory
 	sqlite.run("PRAGMA temp_store = MEMORY");
 	sqlite.exec(SCHEMA_SQL);
 
-	const deleteExpiredNotices = sqlite.prepare(
-		"DELETE FROM developer_notices WHERE sent_at <= ?",
-	);
 	const deleteExpiredSessions = sqlite.prepare(
 		"DELETE FROM stash_sessions WHERE expires_at <= ?",
 	);
@@ -125,7 +103,6 @@ export function openDatabase(path: string, startCleanupTimer = path !== ":memory
 	);
 
 	const cleanupExpired = (nowMs = Date.now()) => {
-		deleteExpiredNotices.run(nowMs - DEVELOPER_NOTICE_TTL_MS);
 		deleteExpiredSessions.run(nowMs);
 		deleteExpiredLogins.run(nowMs);
 		deleteExpiredShares.run(nowMs);

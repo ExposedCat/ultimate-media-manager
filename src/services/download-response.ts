@@ -12,11 +12,7 @@ import { responseLanguages } from "./languages.ts";
 import type { CachedMedia } from "./media-file-cache.ts";
 import { buildSenderCredit } from "./rich-message.ts";
 import { getResponseSettings, responseSlideshowDelay } from "./slideshow.ts";
-import {
-	type SourceType,
-	isMicroblogSource,
-	supportsComments,
-} from "./sources.ts";
+import { type SourceType, isMicroblogSource } from "./sources.ts";
 
 export type DownloadResponse = {
 	baseText: string;
@@ -38,7 +34,6 @@ type DownloadResponseData = {
 	userId: number;
 	userName: string;
 	url: string;
-	fallbackUrl?: string;
 };
 
 type DownloadResponseMediaKind = NonNullable<DownloadResponse["media"]>["kind"];
@@ -106,13 +101,11 @@ function getPromoText(
 	kind: string,
 	meta?: PostCaptionMeta | null,
 ) {
-	const text = ctx.i18n.t("promoCaption", {
-		viewUrl: ctx.i18n.t(`viewOn.${data.sourceType}`, {
-			kind: `${kind}${isMicroblogSource(data.sourceType) && meta?.isComment ? " comment" : ""}${meta?.comments?.length ? " with comments" : ""}`,
-			postUrl: escapeHtml(captionPostUrl(data)),
-			userName: escapeHtml(data.userName),
-			userId: data.userId,
-		}),
+	const text = ctx.i18n.t("viewOn", {
+		kind: `${kind}${isMicroblogSource(data.sourceType) && meta?.isComment ? " comment" : ""}${meta?.comments?.length ? " with comments" : ""}`,
+		postUrl: escapeHtml(captionPostUrl(data)),
+		userName: escapeHtml(data.userName),
+		userId: data.userId,
 	});
 	return data.sourceType === "spotify" && meta?.youtubeUrl
 		? `${text} ${ctx.i18n.t(meta.youtubeLiveFallback ? "songSourceLive" : "songSource", { url: escapeHtml(meta.youtubeUrl) })}`
@@ -123,12 +116,11 @@ export function buildDownloadResponseText(
 	ctx: DownloadResponseContext,
 	data: DownloadResponseData,
 	mediaKind: DownloadResponseMediaKind | null,
-	title?: string,
 	meta?: PostCaptionMeta | null,
 ) {
 	const base = buildSenderCredit(
 		data.sourceType,
-		buildDownloadResponseBaseText(ctx, data, mediaKind, title, meta),
+		buildDownloadResponseBaseText(ctx, data, mediaKind, meta),
 	);
 	if (!meta || !responseCaptionEnabled(ctx, data.sourceType)) {
 		return base;
@@ -141,7 +133,6 @@ export function buildDownloadResponseBaseText(
 	ctx: DownloadResponseContext,
 	data: DownloadResponseData,
 	mediaKind: DownloadResponseMediaKind | null,
-	_title?: string,
 	meta?: PostCaptionMeta | null,
 ) {
 	if (!mediaKind) {
@@ -196,19 +187,13 @@ export async function buildDownloadResponse(
 	);
 
 	if (!media) {
-		const baseText = buildDownloadResponseBaseText(
-			ctx,
-			data,
-			null,
-			undefined,
-			metadata,
-		);
+		const baseText = buildDownloadResponseBaseText(ctx, data, null, metadata);
 		const captionsEnabled = responseCaptionEnabled(ctx, data.sourceType);
 		let cachedText: string | undefined;
 		return {
 			baseText,
 			baseTextWithoutComments: metadata?.comments?.length
-				? buildDownloadResponseBaseText(ctx, data, null, undefined, {
+				? buildDownloadResponseBaseText(ctx, data, null, {
 						...metadata,
 						comments: [],
 					})
@@ -217,13 +202,7 @@ export async function buildDownloadResponse(
 			media: null,
 			sourceType: data.sourceType,
 			get text() {
-				cachedText ??= buildDownloadResponseText(
-					ctx,
-					data,
-					null,
-					undefined,
-					metadata,
-				);
+				cachedText ??= buildDownloadResponseText(ctx, data, null, metadata);
 				return cachedText;
 			},
 			error,
@@ -238,14 +217,13 @@ export async function buildDownloadResponse(
 		ctx,
 		data,
 		attributionKind,
-		undefined,
 		media.metadata,
 	);
 	let cachedText: string | undefined;
 	return {
 		baseText,
 		baseTextWithoutComments: media.metadata?.comments?.length
-			? buildDownloadResponseBaseText(ctx, data, attributionKind, undefined, {
+			? buildDownloadResponseBaseText(ctx, data, attributionKind, {
 					...media.metadata,
 					comments: [],
 				})
@@ -259,7 +237,6 @@ export async function buildDownloadResponse(
 				ctx,
 				data,
 				attributionKind,
-				undefined,
 				media.metadata,
 			);
 			return cachedText;

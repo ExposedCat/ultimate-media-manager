@@ -3,10 +3,11 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { APP_ENV } from "../config/env.ts";
+import { isValidJpegThumbnail, runFfmpeg } from "../helpers/ffmpeg.ts";
 
-export const TARGET_SIZE_RATIO = 0.96;
+const TARGET_SIZE_RATIO = 0.96;
 const MUX_OVERHEAD_FACTOR = 0.975;
-export const MIN_VIDEO_BITRATE_BPS = 80_000;
+const MIN_VIDEO_BITRATE_BPS = 80_000;
 const MAX_CONCURRENT_COMPRESSIONS = 2;
 const FFMPEG_THREADS = Math.max(
 	1,
@@ -15,9 +16,9 @@ const FFMPEG_THREADS = Math.max(
 const FFMPEG_PASS_TIMEOUT_MS = 180_000;
 const NULL_SINK = process.platform === "win32" ? "NUL" : "/dev/null";
 
-export type VideoPreset = "medium" | "fast" | "veryfast" | "superfast";
+type VideoPreset = "medium" | "fast" | "veryfast" | "superfast";
 
-export type VideoStreamInfo = {
+type VideoStreamInfo = {
 	duration: number;
 	width: number;
 	height: number;
@@ -27,7 +28,7 @@ export type VideoStreamInfo = {
 	audioBitrate?: number;
 };
 
-export type CompressionPlan = {
+type CompressionPlan = {
 	videoBitrate: number;
 	maxrate: number;
 	bufsize: number;
@@ -106,7 +107,7 @@ function selectPreset(duration: number): VideoPreset {
 	return "superfast";
 }
 
-export function planVideoCompression(
+function planVideoCompression(
 	info: VideoStreamInfo,
 	maxBytes: number,
 ): CompressionPlan | null {
@@ -248,36 +249,6 @@ export function parseFfmpegProbe(
 	};
 }
 
-async function runFfmpeg(
-	ffmpegPath: string,
-	args: string[],
-	timeoutMs: number,
-): Promise<{ exitCode: number; stderr: string }> {
-	try {
-		const proc = Bun.spawn([ffmpegPath, ...args], {
-			stdout: "ignore",
-			stderr: "pipe",
-		});
-		const timer = setTimeout(() => {
-			proc.kill();
-		}, timeoutMs);
-		try {
-			const [stderr, exitCode] = await Promise.all([
-				new Response(proc.stderr).text(),
-				proc.exited,
-			]);
-			return { exitCode, stderr };
-		} finally {
-			clearTimeout(timer);
-		}
-	} catch (error) {
-		return {
-			exitCode: -1,
-			stderr: error instanceof Error ? error.message : String(error),
-		};
-	}
-}
-
 function buildVideoFilter(
 	plan: CompressionPlan,
 	scaleFlags: "lanczos" | "fast_bilinear",
@@ -414,24 +385,13 @@ async function runPass2(
 	return new Uint8Array(await outputFile.arrayBuffer());
 }
 
-export type PreparedMp4 = {
+type PreparedMp4 = {
 	data: Uint8Array;
 	thumbnail: Uint8Array;
 	width: number;
 	height: number;
 	duration: number;
 };
-
-function validJpegThumbnail(bytes: Uint8Array): boolean {
-	return (
-		bytes.length >= 4 &&
-		bytes.length < 200_000 &&
-		bytes[0] === 0xff &&
-		bytes[1] === 0xd8 &&
-		bytes[bytes.length - 2] === 0xff &&
-		bytes[bytes.length - 1] === 0xd9
-	);
-}
 
 function parseEncodedTimeSeconds(stderr: string): number | undefined {
 	let last: number | undefined;
@@ -467,31 +427,9 @@ export async function prepareDownloadedMp4(
 
 	try {
 		await Bun.write(inputPath, bytes);
-		const args = skipRemux
-			? [
-					"-nostdin",
-					"-hide_banner",
-					"-y",
-					"-i",
-					inputPath,
-					"-map",
-					"0:v:0",
-					"-frames:v",
-					"1",
-					"-vf",
-					"scale=320:320:force_original_aspect_ratio=decrease",
-					"-c:v",
-					"mjpeg",
-					"-q:v",
-					"5",
-					thumbnailPath,
-				]
+		const remuxArgs = skipRemux
+			? []
 			: [
-					"-nostdin",
-					"-hide_banner",
-					"-y",
-					"-i",
-					inputPath,
 					"-map",
 					"0:v:0",
 					"-map",
@@ -505,18 +443,26 @@ export async function prepareDownloadedMp4(
 					"-use_editlist",
 					"0",
 					outputPath,
-					"-map",
-					"0:v:0",
-					"-frames:v",
-					"1",
-					"-vf",
-					"scale=320:320:force_original_aspect_ratio=decrease",
-					"-c:v",
-					"mjpeg",
-					"-q:v",
-					"5",
-					thumbnailPath,
 				];
+		const args = [
+			"-nostdin",
+			"-hide_banner",
+			"-y",
+			"-i",
+			inputPath,
+			...remuxArgs,
+			"-map",
+			"0:v:0",
+			"-frames:v",
+			"1",
+			"-vf",
+			"scale=320:320:force_original_aspect_ratio=decrease",
+			"-c:v",
+			"mjpeg",
+			"-q:v",
+			"5",
+			thumbnailPath,
+		];
 		const run = await runFfmpeg(ffmpegPath, args, timeoutMs);
 		if (run.exitCode !== 0) return null;
 
@@ -542,7 +488,7 @@ export async function prepareDownloadedMp4(
 				.arrayBuffer()
 				.then((buf) => new Uint8Array(buf)),
 		]);
-		if (data.byteLength === 0 || !validJpegThumbnail(thumbnail)) {
+		if (data.byteLength === 0 || !isValidJpegThumbnail(thumbnail)) {
 			return null;
 		}
 		return {
@@ -561,7 +507,7 @@ export async function compressVideoToFit(
 	bytes: Uint8Array,
 	options: CompressVideoOptions,
 ): Promise<CompressedVideo | null> {
-	if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) {
+	if (bytes.byteLength === 0) {
 		return null;
 	}
 

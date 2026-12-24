@@ -24,7 +24,7 @@ function inFlightKey(url: string, options: MediaDownloadOptions): string {
 	]);
 }
 
-export type DownloadedMediaGroupItem = {
+type DownloadedMediaGroupItem = {
 	file: InputFile;
 	media: DownloadMediaFile;
 	kind: "image" | "video";

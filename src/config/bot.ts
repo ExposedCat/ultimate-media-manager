@@ -6,7 +6,6 @@ import { Bot as TelegramBot } from "grammy";
 
 import { channelPostController } from "../controllers/channel-post.ts";
 import { contextMessageController } from "../controllers/context-message.ts";
-import { developerNoticeController } from "../controllers/developer-notice.ts";
 import { downloadController } from "../controllers/download.ts";
 import { mediaDownloadController } from "../controllers/media-download.ts";
 import { settingsController } from "../controllers/settings.ts";
@@ -38,7 +37,7 @@ function extendContext(bot: Bot, database: Database) {
 
 		if (ctx.chat?.type === "channel") {
 			// Channel posts have no sender, but use the channel's settings.
-			ctx.objects.chat = await getOrCreateChat({
+			ctx.objects.chat = getOrCreateChat({
 				db: database,
 				chatId: ctx.chat.id,
 				title: ctx.chat.title,
@@ -51,28 +50,25 @@ function extendContext(bot: Bot, database: Database) {
 
 			if (ctx.chat.type === "private") {
 				if (ctx.guestMessage) {
-					const [receiver, sender] = await Promise.all([
-						getUserSettings({
-							db: database,
-							userId: ctx.chat.id,
-						}),
+					guestReceiverUser = getUserSettings({
+						db: database,
+						userId: ctx.chat.id,
+					});
+					guestSenderUser =
 						ctx.from.id !== ctx.chat.id
 							? getUserSettings({
 									db: database,
 									userId: ctx.from.id,
 								})
-							: Promise.resolve(null),
-					]);
-					guestReceiverUser = receiver;
-					guestSenderUser = sender;
+							: null;
 				} else {
-					user = await getOrCreateUserSettings({
+					user = getOrCreateUserSettings({
 						db: database,
 						userId: ctx.from.id,
 					});
 				}
 			} else {
-				chat = await getOrCreateChat({
+				chat = getOrCreateChat({
 					db: database,
 					chatId: ctx.chat.id,
 					title: ctx.chat.title,
@@ -111,7 +107,6 @@ export function setupControllers(bot: Bot) {
 
 	bot.use(startController);
 	bot.use(settingsController);
-	bot.use(developerNoticeController);
 
 	bot.use(mediaDownloadController);
 }

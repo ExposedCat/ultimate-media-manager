@@ -1,48 +1,8 @@
 {
-	"greeting": "<h2>Media from any link</h2>\n<p>${platforms}<br><br><b>Send a link</b> to get photos, videos, audio, or text right in chat.</p>\n<ul>\n<li><b>YouTube:</b> send <code>/download link</code>, reply with /download, or use @vid. With timecode clips on in /settings, a link with a timecode sends 30s from that moment, or add a length (like <code>link 30</code>, <code>link 2</code>, or <code>link 1m 35s</code>).</li>\n<li><b>Comments:</b> add a number after a link (like <code>link 5</code>) on X, Threads, Bluesky, Reddit, YouTube, SoundCloud, TikTok, or LinkedIn.</li>\n<li>/settings for captions, auto-delete links, and slideshow videos.</li>\n<li>/lang <code>en,ru</code> to pick languages for X posts (others get translated).</li>\n</ul>\n<details><summary>More ways to use</summary>\n<ul>\n<li><b>Any chat:</b> mention @MediaViewApp with a link or in a reply. Works even without adding it, including DMs.</li>\n<li><b>Channels:</b> add as admin with edit posts permission, then write <code>{link}</code>, <code>{link:caption}</code>, or <code>{link:source}</code> (combinable) in a text post. Due to a Telegram bug, it may also need send posts permission (<b>never</b> sends anything on its own).</li>\n<li><b>Browser:</b> use the extension below to send posts and videos straight to Telegram.</li>\n</ul>\n<tg-button-row><tg-button type=\"url\" url=\"https://ummr.mercat-pumpkinseed.ts.net/\">Browser extension</tg-button></tg-button-row>\n</details>\n<details><summary>Source code</summary>\n<p>TypeScript on Bun, grammY, MongoDB, and <a href=\"https://github.com/chelokot/postfetch\">Postfetch</a> for media extraction.</p>\n<tg-button-row><tg-button type=\"url\" url=\"https://github.com/ExposedCat/ultimate-media-manager\">GitHub</tg-button></tg-button-row>\n</details>\n<tg-button-row><tg-button type=\"url\" style=\"primary\" url=\"https://t.me/MediaViewApp?startgroup=true\">Add to group</tg-button></tg-button-row>\n<footer>Powered by @ExposedCatDev</footer>",
-	"viewOn": {
-		"bluesky": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"coub": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"facebook": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"imgur": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"instagram": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"linkedin": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"tiktok": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"twitch": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"youtube": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"twitter": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"threads": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"pinterest": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"soundcloud": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"reddit": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"redgifs": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"null": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this video</a>",
-		"spotify": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"streamable": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"vimeo": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"youtubeMusic": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
-		"youtubeVideo": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>"
-	},
-	"rawCaption": "${kind} ${type}",
-	"rawErrorCaption": "${kind} ${type}\n\n<i>${error}</i>",
-	"status": {
-		"downloading": {
-			"audio": "🔉 Downloading audio...",
-			"video": "🎥 Downloading video..."
-		}
-	},
-	"downloaded": {
-		"audio": "🔉 <a href=\"${url}\">${title}</a>",
-		"video": "🎥 <a href=\"${url}\">${title}</a>"
-	},
+	"greeting": "<h2>Media from any link</h2>\n<p>${platforms}<br><br><b>Send a link</b> to get photos, videos, audio, or text right in chat.</p>\n<ul>\n<li><b>YouTube:</b> send <code>/download link</code>, reply with /download, or use @vid. With timecode clips on in /settings, a link with a timecode sends 30s from that moment, or add a length (like <code>link 30</code>, <code>link 2</code>, or <code>link 1m 35s</code>).</li>\n<li><b>Comments:</b> add a number after a link (like <code>link 5</code>) on X, Threads, Bluesky, Reddit, YouTube, SoundCloud, TikTok, or LinkedIn.</li>\n<li>/settings for captions, auto-delete links, and slideshow videos.</li>\n<li>/lang <code>en,ru</code> to pick languages for X posts (others get translated).</li>\n</ul>\n<details><summary>More ways to use</summary>\n<ul>\n<li><b>Any chat:</b> mention @MediaViewApp with a link or in a reply. Works even without adding it, including DMs.</li>\n<li><b>Channels:</b> add as admin with edit posts permission, then write <code>{link}</code>, <code>{link:caption}</code>, or <code>{link:source}</code> (combinable) in a text post. Due to a Telegram bug, it may also need send posts permission (<b>never</b> sends anything on its own).</li>\n<li><b>Browser:</b> use the extension below to send posts and videos straight to Telegram.</li>\n</ul>\n<tg-button-row><tg-button type=\"url\" url=\"https://ummr.mercat-pumpkinseed.ts.net/\">Browser extension</tg-button></tg-button-row>\n</details>\n<details><summary>Source code</summary>\n<p>TypeScript on Bun, grammY, SQLite, and <a href=\"https://github.com/chelokot/postfetch\">Postfetch</a> for media extraction.</p>\n<tg-button-row><tg-button type=\"url\" url=\"https://github.com/ExposedCat/ultimate-media-manager\">GitHub</tg-button></tg-button-row>\n</details>\n<tg-button-row><tg-button type=\"url\" style=\"primary\" url=\"https://t.me/MediaViewApp?startgroup=true\">Add to group</tg-button></tg-button-row>\n<footer>Powered by @ExposedCatDev</footer>",
+	"viewOn": "<a href=\"tg://user?id=${userId}\">${userName}</a> shared <a href=\"${postUrl}\">this ${kind}</a>",
 	"error": {
-		"viewOn": "${viewOn}\n\n<i>${error}</i>",
-		"report": "${viewOn}\n\n<i>Failed to download: ${error}</i>",
-		"audio": "<tg-emoji emoji-id=\"5879813604068298387\">😢</tg-emoji> Failed to download audio",
 		"video": "<tg-emoji emoji-id=\"5879813604068298387\">😢</tg-emoji> Failed to download video",
-		"image": "<tg-emoji emoji-id=\"5879813604068298387\">😢</tg-emoji> Failed to download photo",
-		"images": "<tg-emoji emoji-id=\"5879813604068298387\">😢</tg-emoji> Failed to download photos",
-		"noMedia": "<tg-emoji emoji-id=\"5879813604068298387\">😢</tg-emoji> No content found to download",
 		"downloadFailed": "<tg-emoji emoji-id=\"5879813604068298387\">😢</tg-emoji> Failed to download post (error ${code})",
 		"send": {
 			"fileTooLarge": "<tg-emoji emoji-id=\"5879813604068298387\">🫨</tg-emoji> File is too large",
@@ -56,7 +16,6 @@
 			"resultUnknown": "<tg-emoji emoji-id=\"5879813604068298387\">😢</tg-emoji> Failed to send downloaded post (error ${code})"
 		}
 	},
-	"promoCaption": "${viewUrl}",
 	"reasonNotice": "${viewOn}\n\n${reason}",
 	"reason": {
 		"ageRestricted": "<tg-emoji emoji-id=\"5870734657384877785\">🔞</tg-emoji> Post is age-restricted",
@@ -85,12 +44,8 @@
 		"captionTiktok": "Captions: TikTok",
 		"captionTwitter": "Captions: Twitter",
 		"captionYoutube": "Captions: YouTube",
-		"captionPinterest": "Captions: Pinterest",
-		"errors": "Show errors"
+		"captionPinterest": "Captions: Pinterest"
 	},
-	"unknownOption": "Unknown option \"${option}\"\nSee /settings",
-	"settingsUpdated": "\"${option}\" was set to \"${value}\"",
-	"optionAdminOnly": "\"${option}\" can only be changed by the admin.",
 	"enabled": "Enabled",
 	"disabled": "Disabled",
 	"channelLink": {

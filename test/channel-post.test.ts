@@ -2,11 +2,7 @@ import { expect, test } from "bun:test";
 import type { MessageEntity } from "grammy/types";
 
 import { entitiesToRichHtml } from "../src/helpers/entities.ts";
-import {
-	buildChannelPostMessage,
-	findChannelPostMarks,
-	processChannelPost,
-} from "../src/services/channel-post.ts";
+import { processChannelPost } from "../src/services/channel-post.ts";
 import {
 	deleteCachedMedia,
 	setCachedMedia,
@@ -35,54 +31,6 @@ function testContext(edits: unknown[], fail?: (call: number) => unknown) {
 	} as unknown as CustomContext;
 }
 
-test("channel post marks accept URLs, hyperlinks, caption and source flags", () => {
-	const text =
-		"A {https://www.instagram.com/p/abc/} B {link:caption} C {https://x.com/user/status/2:source} D {https://x.com/user/status/3:source:caption} E {https://example.com} F {nope}";
-	const entities: MessageEntity[] = [
-		{ type: "url", offset: 3, length: 32 },
-		{
-			type: "text_link",
-			offset: 40,
-			length: 4,
-			url: "https://x.com/user/status/1",
-		},
-	];
-	expect(findChannelPostMarks(text, entities)).toEqual([
-		{
-			offset: 2,
-			length: 34,
-			url: "https://www.instagram.com/p/abc/",
-			sourceType: "instagram",
-			caption: false,
-			source: false,
-		},
-		{
-			offset: 39,
-			length: 14,
-			url: "https://x.com/user/status/1",
-			sourceType: "twitter",
-			caption: true,
-			source: false,
-		},
-		{
-			offset: 56,
-			length: 36,
-			url: "https://x.com/user/status/2",
-			sourceType: "twitter",
-			caption: false,
-			source: true,
-		},
-		{
-			offset: 95,
-			length: 44,
-			url: "https://x.com/user/status/3",
-			sourceType: "twitter",
-			caption: true,
-			source: true,
-		},
-	]);
-});
-
 test("entities become rich paragraphs, quotes and code blocks", () => {
 	const text = "Hi <bold>\nline\n\nquote\ncode";
 	const entities: MessageEntity[] = [
@@ -92,33 +40,6 @@ test("entities become rich paragraphs, quotes and code blocks", () => {
 		{ type: "pre", offset: 22, length: 4, language: "ts" },
 	];
 	expect(entitiesToRichHtml(text, entities)).toEqual('<p>Hi <b>&lt;b<i>old&gt;</i></b><i><br>line</i></p>\n<blockquote expandable>quote</blockquote>\n<pre><code class="language-ts">code</code></pre>');
-});
-
-test("links stay inline and downloaded content splits the post", () => {
-	const text = "Look {https://www.instagram.com/p/abc} wow";
-	const marks = findChannelPostMarks(text);
-	const link = '<a href="https://www.instagram.com/p/abc">Instagram post</a>';
-
-	expect(buildChannelPostMessage(text, [], marks, [link], [null])).toEqual({
-		html: `<p>Look ${link} wow</p>`,
-	});
-	expect(buildChannelPostMessage(
-			text,
-			[],
-			marks,
-			[link],
-			[
-				{
-					html: '<img src="tg://photo?id=link0_0"/>',
-					media: [
-						{ id: "link0_0", media: { type: "photo", media: "photo-id" } },
-					],
-				},
-			],
-		)).toEqual({
-			html: '<p>Look</p>\n<img src="tg://photo?id=link0_0"/>\n<p>wow</p>',
-			media: [{ id: "link0_0", media: { type: "photo", media: "photo-id" } }],
-		});
 });
 
 test("channel posts show a link first, then inject content and caption", async () => {

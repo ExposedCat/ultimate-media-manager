@@ -6,8 +6,9 @@ import { Api, Bot, Context } from "grammy";
 
 import { setupControllers } from "../src/config/bot.ts";
 import { DEFAULT_SETTINGS } from "../src/services/chat.ts";
-import { youtubeClip, youtubeTimecode } from "../src/services/youtube-clip.ts";
+import { youtubeClip } from "../src/services/youtube-clip.ts";
 import type { CustomContext } from "../src/types/context.ts";
+import { BOT_USER as botInfo } from "./helpers.ts";
 
 test("reads YouTube timecodes in every link form", () => {
 	for (const [url, seconds] of [
@@ -19,7 +20,7 @@ test("reads YouTube timecodes in every link form", () => {
 		["https://www.youtube.com/watch?v=abcdefghijk", null],
 		["https://www.youtube.com/watch?v=abcdefghijk&t=soon", null],
 	] as const) {
-		expect(youtubeTimecode(url)).toBe(seconds);
+		expect(youtubeClip(url, null, true)?.start ?? null).toBe(seconds);
 	}
 });
 
@@ -56,10 +57,6 @@ test("clips forward from the timecode using bare-number unit heuristic, compound
 	expect(youtubeClip(url, " -1m 35s", true)).toEqual({ start: 600, duration: 30 });
 });
 
-test("defaults to 30-second clips", () => {
-	expect(youtubeClip("https://youtu.be/abcdefghijk?t=90", null, DEFAULT_SETTINGS.youtubeClip)).toEqual({ start: 90, duration: 30 });
-});
-
 test("leaves the whole video when clips are off, the link has no timecode or the length is zero", () => {
 	const url = "https://youtu.be/abcdefghijk?t=600";
 	expect(youtubeClip(url, " 2", false)).toBeNull();
@@ -69,22 +66,6 @@ test("leaves the whole video when clips are off, the link has no timecode or the
 	expect(youtubeClip(url, " 0m 0s", true)).toBeNull();
 	expect(youtubeClip(url, " 0:00", true)).toBeNull();
 });
-
-const botInfo = {
-	id: 99,
-	is_bot: true as const,
-	first_name: "Bot",
-	username: "clip_test_bot",
-	can_join_groups: true,
-	can_read_all_group_messages: true,
-	supports_inline_queries: false,
-	can_connect_to_business: false,
-	has_main_web_app: false,
-	has_topics_enabled: false,
-	allows_users_to_create_topics: false,
-	can_manage_bots: false,
-	supports_join_request_queries: false,
-};
 
 function encode(args: string[]) {
 	const result = Bun.spawnSync(["ffmpeg", "-v", "error", "-y", ...args]);

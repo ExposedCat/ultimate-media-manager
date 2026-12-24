@@ -1,6 +1,8 @@
 import { GrammyError } from "grammy";
 import type { ChatFullInfo, ChatMember } from "grammy/types";
-import { mergeSettings } from "../services/chat.ts";
+import { mapConcurrent } from "../helpers/concurrency.ts";
+import { LruCache } from "../helpers/lru.ts";
+import { getUserSettings, mergeSettings } from "../services/chat.ts";
 import type { Chat, Database, UserSettings } from "../types/database.ts";
 import type { Bot } from "../types/telegram.ts";
 import type { StashAccount } from "./auth.ts";
@@ -9,12 +11,11 @@ type Destination = { id: number; name: string; avatar?: string };
 
 const DISCOVERY_CONCURRENCY = 5;
 const CHAT_META_TTL_MS = 5 * 60 * 1000;
-const MAX_CHAT_META_ENTRIES = 1_024;
+const AVATAR_TTL_MS = 15 * 60 * 1000;
 
 type CachedChatMeta = {
 	chat: ChatFullInfo | null;
 	botCanShare: boolean;
-	until: number;
 };
 
 function canShare(member: ChatMember, chat: ChatFullInfo) {
@@ -37,13 +38,16 @@ function canShare(member: ChatMember, chat: ChatFullInfo) {
 }
 
 export class StashChats {
-	private readonly lists = new Map<number, Destination[]>();
+	private readonly lists = new LruCache<number, Destination[]>(128);
 	private readonly loading = new Map<number, Promise<Destination[]>>();
-	private readonly avatarCache = new Map<
-		string,
-		{ url: string; until: number }
-	>();
-	private readonly chatMetaCache = new Map<number, CachedChatMeta>();
+	private readonly avatarCache = new LruCache<string, string>(
+		256,
+		AVATAR_TTL_MS,
+	);
+	private readonly chatMetaCache = new LruCache<number, CachedChatMeta>(
+		1_024,
+		CHAT_META_TTL_MS,
+	);
 
 	constructor(
 		private readonly db: Database,
@@ -51,41 +55,12 @@ export class StashChats {
 		private readonly cacheChatId: number,
 	) {}
 
-	private getCachedChatMeta(chatId: number): CachedChatMeta | undefined {
-		const cached = this.chatMetaCache.get(chatId);
-		if (!cached) return undefined;
-		if (cached.until <= Date.now()) {
-			this.chatMetaCache.delete(chatId);
-			return undefined;
-		}
-		this.chatMetaCache.delete(chatId);
-		this.chatMetaCache.set(chatId, cached);
-		return cached;
-	}
-
-	private setCachedChatMeta(
-		chatId: number,
-		chat: ChatFullInfo | null,
-		botCanShare: boolean,
-	) {
-		this.chatMetaCache.delete(chatId);
-		if (this.chatMetaCache.size >= MAX_CHAT_META_ENTRIES) {
-			const oldest = this.chatMetaCache.keys().next().value;
-			if (oldest !== undefined) this.chatMetaCache.delete(oldest);
-		}
-		this.chatMetaCache.set(chatId, {
-			chat,
-			botCanShare,
-			until: Date.now() + CHAT_META_TTL_MS,
-		});
-	}
-
 	private async chatInfo(chatId: number, userId: number, useMetaCache = false) {
 		const api = this.bot.api;
 		try {
 			if (chatId === userId) return await api.getChat(chatId);
 			const cachedMeta = useMetaCache
-				? this.getCachedChatMeta(chatId)
+				? this.chatMetaCache.get(chatId)
 				: undefined;
 			if (cachedMeta) {
 				if (!cachedMeta.chat || !cachedMeta.botCanShare) return null;
@@ -100,7 +75,7 @@ export class StashChats {
 				api.getChatMember(chatId, this.bot.botInfo.id),
 			]);
 			const botCanShare = canShare(bot, chat);
-			this.setCachedChatMeta(chatId, chat, botCanShare);
+			this.chatMetaCache.set(chatId, { chat, botCanShare });
 			return canShare(member, chat) && botCanShare ? chat : null;
 		} catch (error) {
 			if (error instanceof GrammyError && [400, 403].includes(error.error_code))
@@ -114,14 +89,7 @@ export class StashChats {
 			return null;
 		let settings: Chat | UserSettings | null;
 		if (chatId === account.id) {
-			const row = this.db.sqlite
-				.query<{ user_id: number; settings: string }, [number]>(
-					"SELECT user_id, settings FROM user_settings WHERE user_id = ?",
-				)
-				.get(chatId);
-			settings = row
-				? { userId: row.user_id, settings: mergeSettings(JSON.parse(row.settings)) }
-				: null;
+			settings = getUserSettings({ db: this.db, userId: chatId });
 		} else {
 			const row = this.db.sqlite
 				.query<{ chat_id: number; title: string; settings: string }, [number]>(
@@ -144,12 +112,7 @@ export class StashChats {
 	private async avatar(fileId: string | undefined) {
 		if (!fileId) return;
 		const cached = this.avatarCache.get(fileId);
-		if (cached && cached.until > Date.now()) {
-			this.avatarCache.delete(fileId);
-			this.avatarCache.set(fileId, cached);
-			return cached.url;
-		}
-		if (cached) this.avatarCache.delete(fileId);
+		if (cached) return cached;
 		try {
 			const file = await this.bot.api.getFile(fileId);
 			if (!file.file_path) return;
@@ -169,11 +132,7 @@ export class StashChats {
 			if (bytes.length > 64_000 || bytes[0] !== 0xff || bytes[1] !== 0xd8)
 				return;
 			const url = `data:image/jpeg;base64,${Buffer.from(bytes).toString("base64")}`;
-			if (this.avatarCache.size >= 256) {
-				const oldest = this.avatarCache.keys().next().value;
-				if (oldest !== undefined) this.avatarCache.delete(oldest);
-			}
-			this.avatarCache.set(fileId, { url, until: Date.now() + 15 * 60 * 1000 });
+			this.avatarCache.set(fileId, url);
 			return url;
 		} catch {
 			return;
@@ -188,21 +147,14 @@ export class StashChats {
 	async list(account: StashAccount, refresh = false): Promise<Destination[]> {
 		const pending = this.loading.get(account.id);
 		if (pending) return pending;
-		const cached = this.lists.get(account.id);
-		if (!refresh && cached) {
-			this.lists.delete(account.id);
-			this.lists.set(account.id, cached);
-			return cached;
-		}
+		const cached = !refresh ? this.lists.get(account.id) : undefined;
+		if (cached) return cached;
 
 		const load = this.discover(account, refresh);
 		this.loading.set(account.id, load);
 		try {
 			const chats = await load;
 			if (this.loading.get(account.id) === load) {
-				this.lists.delete(account.id);
-				if (this.lists.size >= 128)
-					this.lists.delete(this.lists.keys().next().value as number);
 				this.lists.set(account.id, chats);
 			}
 			return chats;
@@ -236,28 +188,21 @@ export class StashChats {
 			chatIds.push(row.chat_id);
 		}
 
-		const destinations = new Map<number, Destination>();
-		let nextIndex = 0;
-		const worker = async () => {
-			while (nextIndex < chatIds.length) {
-				const id = chatIds[nextIndex++];
+		const resolved = await mapConcurrent(
+			chatIds,
+			DISCOVERY_CONCURRENCY,
+			async (id): Promise<Destination | null> => {
 				const chat = await this.chatInfo(id, account.id, !refresh);
-				if (!chat) continue;
-				destinations.set(id, {
+				if (!chat) return null;
+				return {
 					id,
 					name: chat.type === "private" ? account.name : chat.title,
 					avatar: await this.avatar(chat.photo?.small_file_id),
-				});
-			}
-		};
-		await Promise.all(
-			Array.from(
-				{ length: Math.min(DISCOVERY_CONCURRENCY, chatIds.length) },
-				worker,
-			),
+				};
+			},
 		);
-		return [...destinations.values()].sort((a, b) =>
-			a.name.localeCompare(b.name),
-		);
+		return resolved
+			.filter((d): d is Destination => d !== null)
+			.sort((a, b) => a.name.localeCompare(b.name));
 	}
 }

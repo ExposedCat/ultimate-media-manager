@@ -1,15 +1,7 @@
 import { expect, test } from "bun:test";
 import type { PostfetchResult } from "@postfetch/core";
 
-import {
-	POSTFETCH_MAX_BYTES,
-	buildCacheScope,
-	toCaptionMeta,
-} from "../src/services/postfetch.ts";
-
-test("requests media within the 50 MB Postfetch budget", () => {
-	expect(POSTFETCH_MAX_BYTES).toEqual(50_000_000);
-});
+import { buildCacheScope, toCaptionMeta } from "../src/services/postfetch.ts";
 
 test("preserves nested X metadata and media ownership", () => {
 	const result: PostfetchResult = {

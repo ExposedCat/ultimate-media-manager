@@ -10,7 +10,7 @@ import {
 
 export const TELEGRAM_MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
-export type PrepareRichMediaOptions = {
+type PrepareRichMediaOptions = {
 	maxBytes?: number;
 	compressVideo?: (
 		bytes: Uint8Array,

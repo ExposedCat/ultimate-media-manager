@@ -15,7 +15,7 @@ import {
 	isMicroblogSource,
 } from "./sources.ts";
 
-export type RichMediaKind = "image" | "video" | "audio";
+type RichMediaKind = "image" | "video" | "audio";
 export type RichMediaItem<T = string | InputFile> = {
 	kind: RichMediaKind;
 	media: T;
@@ -376,9 +376,7 @@ function buildTwitterPost(
 		unlimitedText ? Number.POSITIVE_INFINITY : MAX_RICH_TEXT_LENGTH,
 	);
 	const author = twitterAuthor(meta, platform, customEmoji);
-	const date = meta.createdAt ? new Date(meta.createdAt) : null;
-	const dateLabel =
-		date && !Number.isNaN(date.getTime()) ? POST_DATE.format(date) : "";
+	const dateLabel = formatPostDate(meta.createdAt);
 	const header = [author, dateLabel].filter(Boolean).join(" · ");
 	const heading = [header, textHtml].filter(Boolean).join("<br>");
 	const pollHtml =
@@ -481,11 +479,22 @@ function twitterAuthor(
 		return author;
 	}
 	const verified = meta.authorVerified === true ? VERIFIED_EMOJI : "";
-	if (meta.authorAvatarEmojiId) {
-		const avatar = `<tg-emoji emoji-id="${escapeHtml(meta.authorAvatarEmojiId)}">👤</tg-emoji>`;
+	const avatar = avatarEmojiTag(meta.authorAvatarEmojiId);
+	if (avatar) {
 		return `${avatar} ${author}${verified ? ` ${verified}` : ""}`;
 	}
 	return `${verified ? `${verified} ` : ""}${author}`;
+}
+
+function formatPostDate(createdAt?: string): string {
+	const date = createdAt ? new Date(createdAt) : null;
+	return date && !Number.isNaN(date.getTime()) ? POST_DATE.format(date) : "";
+}
+
+function avatarEmojiTag(emojiId?: string): string {
+	return emojiId
+		? `<tg-emoji emoji-id="${escapeHtml(emojiId)}">👤</tg-emoji>`
+		: "";
 }
 
 export function twitterMediaCount(
@@ -777,10 +786,9 @@ function buildRedditComment(
 	const author = handle
 		? `<a href="https://www.reddit.com/user/${encodeURIComponent(handle)}"><b>${escapeHtml(`u/${handle}`)}</b></a>`
 		: "";
-	const date = meta.createdAt ? new Date(meta.createdAt) : null;
-	const dateLabel =
-		date && !Number.isNaN(date.getTime()) ? POST_DATE.format(date) : "";
-	const header = [author, dateLabel].filter(Boolean).join(" · ");
+	const header = [author, formatPostDate(meta.createdAt)]
+		.filter(Boolean)
+		.join(" · ");
 	const text = renderPostText(meta.text ?? "", Number.POSITIVE_INFINITY);
 	const content = joinBlocks(
 		paragraph([header, text].filter(Boolean).join("<br>")),
@@ -823,19 +831,15 @@ function buildPlatformComment(
 	const profileUrl = handle ? commentAuthorProfileUrl(platform, handle) : null;
 	const linkedAuthor =
 		nameHtml && profileUrl ? `<a href="${profileUrl}">${nameHtml}</a>` : nameHtml;
-	const avatar =
-		customEmoji && meta.authorAvatarEmojiId
-			? `<tg-emoji emoji-id="${escapeHtml(meta.authorAvatarEmojiId)}">👤</tg-emoji>`
-			: "";
+	const avatar = customEmoji ? avatarEmojiTag(meta.authorAvatarEmojiId) : "";
 	const author = [avatar, linkedAuthor].filter(Boolean).join(" ");
 	const likes =
 		meta.likeCount !== undefined && meta.likeCount > 0
 			? `${customEmoji ? LIKE_EMOJI : "👍"} ${formatCount(meta.likeCount)}`
 			: "";
-	const date = meta.createdAt ? new Date(meta.createdAt) : null;
-	const dateLabel =
-		date && !Number.isNaN(date.getTime()) ? POST_DATE.format(date) : "";
-	const header = [author, likes, dateLabel].filter(Boolean).join(" · ");
+	const header = [author, likes, formatPostDate(meta.createdAt)]
+		.filter(Boolean)
+		.join(" · ");
 	const text = renderPostText(meta.text ?? "", Number.POSITIVE_INFINITY);
 	const content = joinBlocks(
 		paragraph([header, text].filter(Boolean).join("<br>")),

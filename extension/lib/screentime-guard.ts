@@ -1,12 +1,8 @@
 import type { ContentScriptContext } from "wxt/utils/content-script-context";
 import { browser } from "wxt/browser";
 import screentimeCss from "../entrypoints/screentime.css?inline";
-import type {
-	ExtensionRequest,
-	ExtensionResponse,
-	RequestPayloads,
-	ResponsePayloads,
-} from "./protocol";
+import type { RequestPayloads } from "./protocol";
+import { sendRuntimeMessage } from "./runtime";
 import {
 	MAX_TICK_DELTA_MS,
 	SCREENTIME_SETTINGS_KEY,
@@ -29,24 +25,10 @@ const HEARTBEAT_MS = 5_000;
 const CLOCK_ICON =
 	'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 
-function send<K extends keyof RequestPayloads>(
+const send = <K extends keyof RequestPayloads>(
 	type: K,
 	payload: RequestPayloads[K],
-) {
-	return browser.runtime
-		.sendMessage<ExtensionRequest<K>, ExtensionResponse<ResponsePayloads[K]>>({
-			type,
-			payload,
-		} as ExtensionRequest<K>)
-		.catch(
-			() =>
-				({
-					ok: false,
-					status: 0,
-					message: "Screen time unavailable.",
-				}) as const,
-		);
-}
+) => sendRuntimeMessage(type, payload, "Screen time unavailable.");
 
 export function mountScreenTimeGuard(
 	ctx: ContentScriptContext,

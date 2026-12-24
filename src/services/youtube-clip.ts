@@ -1,6 +1,6 @@
 import type { MediaClip } from "@postfetch/core";
 
-export const DEFAULT_YOUTUBE_CLIP_SECONDS = 30;
+const DEFAULT_YOUTUBE_CLIP_SECONDS = 30;
 
 const TIMECODE_PATTERN = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/;
 const COLON_LENGTH_PATTERN = /^[ \t]+\+?(\d+):(\d{2})(?::(\d{2}))?(?=$|\s)/;
@@ -8,7 +8,7 @@ const UNIT_LENGTH_PATTERN =
 	/^[ \t]+\+?(?:(\d+)h(?:[ \t]+(?=\d+[ms]))?)?(?:(\d+)m(?:[ \t]+(?=\d+s))?)?(?:(\d+)s)?(?=$|\s)/i;
 const BARE_LENGTH_PATTERN = /^[ \t]+\+?(\d+)(?=$|\s)/;
 
-export function youtubeTimecode(url: string): number | null {
+function youtubeTimecode(url: string): number | null {
 	const parsed = new URL(url);
 	const value =
 		parsed.searchParams.get("t") ??

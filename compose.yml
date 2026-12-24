@@ -1,5 +1,3 @@
-version: "3.8"
-
 services:
   warp:
     build: ./warp
@@ -34,10 +32,8 @@ services:
       WARP_PROXY: http://warp:8080
       STASH_ORIGIN: "${STASH_ORIGIN:-https://ummr.mercat-pumpkinseed.ts.net}"
       SQLITE_PATH: /data/ummr.sqlite
-      LIFEBOX_SQLITE_PATH: /lifebox-data/lifebox.sqlite
     volumes:
       - ummr-sqlite-data:/data
-      - lifebox-sqlite-data:/lifebox-data
     ports:
       - "127.0.0.1:4832:3000"
     depends_on:
@@ -79,9 +75,6 @@ volumes:
   warp-state:
   ummr-sqlite-data:
   ummr-tailscale-state:
-  lifebox-sqlite-data:
-    name: lifebox-tg_lifebox-sqlite-data
-    external: true
 
 x-pm3:
   ummr:

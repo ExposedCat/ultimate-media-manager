@@ -3,6 +3,7 @@ import type {
 	MessageEntity,
 } from "grammy/types";
 
+import { mapConcurrent } from "../helpers/concurrency.ts";
 import {
 	type InlineReplacement,
 	entitiesToRichHtml,
@@ -28,7 +29,7 @@ import {
 } from "./sources.ts";
 
 /** A `{link}` mark in a channel post with optional `:caption` and `:source` flags. */
-export type ChannelPostMark = {
+type ChannelPostMark = {
 	offset: number;
 	length: number;
 	url: string;
@@ -37,7 +38,7 @@ export type ChannelPostMark = {
 	source: boolean;
 };
 
-export type ChannelPostContent = {
+type ChannelPostContent = {
 	html: string;
 	media: NonNullable<InputRichMessageWithoutUpload["media"]>;
 };
@@ -75,7 +76,7 @@ const PLATFORM_NAMES: Record<SourceType, string> = {
 	youtubeVideo: "YouTube",
 };
 
-export function findChannelPostMarks(
+function findChannelPostMarks(
 	text: string,
 	entities: MessageEntity[] = [],
 ): ChannelPostMark[] {
@@ -113,11 +114,11 @@ export function findChannelPostMarks(
 	return marks;
 }
 
-export function buildChannelLink(ctx: CustomContext, mark: ChannelPostMark) {
+function buildChannelLink(ctx: CustomContext, mark: ChannelPostMark) {
 	return `<a href="${escapeHtml(mark.url)}">${ctx.i18n.t(`channelLink.${mark.sourceType}`)}</a>`;
 }
 
-export function buildChannelSourceLink(
+function buildChannelSourceLink(
 	mark: ChannelPostMark,
 	media: RichMediaItem<string>[],
 	metadata?: PostCaptionMeta | null,
@@ -156,7 +157,7 @@ export function buildChannelSourceLink(
 }
 
 /** Rebuild the post, showing each mark as its link or, once downloaded, its content. */
-export function buildChannelPostMessage(
+function buildChannelPostMessage(
 	text: string,
 	entities: MessageEntity[],
 	marks: ChannelPostMark[],
@@ -279,23 +280,17 @@ export async function processChannelPost(
 		| { ok: true; value: Awaited<ReturnType<typeof resolveMarkData>> }
 		| { ok: false; error: unknown };
 	const prefetched = marks.map(() => Promise.withResolvers<PrefetchResult>());
-	let nextIndex = 0;
-	const prefetchWorker = async () => {
-		while (nextIndex < marks.length) {
-			const index = nextIndex++;
+	const prefetching = mapConcurrent(
+		marks,
+		CHANNEL_RESOLVE_CONCURRENCY,
+		async (mark, index) => {
 			try {
-				const value = await resolveMarkData(ctx, marks[index], true);
+				const value = await resolveMarkData(ctx, mark, true);
 				prefetched[index].resolve({ ok: true, value });
 			} catch (error) {
 				prefetched[index].resolve({ ok: false, error });
 			}
-		}
-	};
-	const prefetching = Promise.all(
-		Array.from(
-			{ length: Math.min(CHANNEL_RESOLVE_CONCURRENCY, marks.length) },
-			prefetchWorker,
-		),
+		},
 	);
 
 	try {

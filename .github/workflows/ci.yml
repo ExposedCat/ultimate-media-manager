@@ -19,10 +19,6 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: bun check
       - name: Run unit tests
-        env:
-          TOKEN: ci
-          DB_CONNECTION_STRING: ci
-          CACHE_CHAT_ID: ci
         run: bun test
 
   extension:
@@ -87,7 +83,4 @@ jobs:
         env:
           UMM_LIVE: "1"
           UMM_LIVE_PLATFORM: ${{ matrix.platform }}
-          TOKEN: ci
-          DB_CONNECTION_STRING: ci
-          CACHE_CHAT_ID: ci
         run: bun test test/live.test.ts

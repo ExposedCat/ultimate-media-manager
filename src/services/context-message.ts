@@ -1,13 +1,13 @@
 import { type InputMatcher, matchInput, supportsComments } from "./sources.ts";
 
-export type MessageEntityLike = {
+type MessageEntityLike = {
 	type: string;
 	offset: number;
 	length: number;
 	url?: string;
 };
 
-export type MessageForwardOriginLike = {
+type MessageForwardOriginLike = {
 	type: string;
 	sender_user?: {
 		is_bot?: boolean;
@@ -63,20 +63,17 @@ export function extractUrlsFromMessage(message?: MessageLike | null) {
 	return urls;
 }
 
-/** A bare URL may also include an ad flag and/or the comment count supported by its source. */
+/** A bare URL may also include the comment count supported by its source. */
 export function isStandaloneUrlMessage(message: MessageLike, url: string) {
 	const text = getMessageText(message);
 	if (text === url) return true;
 	if (!text.startsWith(url)) return false;
 
-	const suffix = text.slice(url.length);
-	if (/^[ \t]+a\s*$/.test(suffix)) return true;
-
 	const { type } = matchInput(url);
 	if (!supportsComments(type)) return false;
 
-	const match = suffix.match(/^[ \t]+(?:a[ \t]+(\d+)|(\d+)(?:[ \t]+a)?)\s*$/);
-	return Boolean(match && Number.isSafeInteger(Number(match[1] ?? match[2])));
+	const match = text.slice(url.length).match(/^[ \t]+(\d+)\s*$/);
+	return Boolean(match && Number.isSafeInteger(Number(match[1])));
 }
 
 export function shouldIgnoreForwardedMessage(
@@ -163,19 +160,7 @@ export function commentsAfterUrl(
 ): number {
 	const suffix = suffixAfterUrl(message, url);
 	if (suffix === null) return 0;
-	const match = suffix.match(
-		/^[ \t]+(?:a[ \t]+)?(\d+)(?=$|[\s,;!?)\]}`]|\.(?!\d))/,
-	);
+	const match = suffix.match(/^[ \t]+(\d+)(?=$|[\s,;!?)\]}`]|\.(?!\d))/);
 	const value = match ? Number(match[1]) : 0;
 	return Number.isSafeInteger(value) ? value : 0;
-}
-
-/** Detect the trailing `a` flag after a link that forces a developer notice. */
-export function forceAdAfterUrl(
-	message: MessageLike | null | undefined,
-	url: string,
-): boolean {
-	const suffix = suffixAfterUrl(message, url);
-	if (suffix === null) return false;
-	return /^[ \t]+(?:(?:\d+[ \t]+)?a|a[ \t]+\d+)\s*$/.test(suffix);
 }

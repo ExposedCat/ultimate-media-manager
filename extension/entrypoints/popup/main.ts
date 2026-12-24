@@ -1,10 +1,5 @@
-import { browser } from "wxt/browser";
-import type {
-	ExtensionRequest,
-	ExtensionResponse,
-	RequestPayloads,
-	ResponsePayloads,
-} from "../../lib/protocol";
+import type { RequestPayloads } from "../../lib/protocol";
+import { sendRuntimeMessage } from "../../lib/runtime";
 import {
 	MAX_LIMIT_MINUTES,
 	MIN_LIMIT_MINUTES,
@@ -25,24 +20,10 @@ import {
 const PRESETS = [15, 30, 45, 60];
 const SITES: ScreenTimeSite[] = ["x", "shorts"];
 
-function send<K extends keyof RequestPayloads>(
+const send = <K extends keyof RequestPayloads>(
 	type: K,
 	payload: RequestPayloads[K],
-) {
-	return browser.runtime
-		.sendMessage<ExtensionRequest<K>, ExtensionResponse<ResponsePayloads[K]>>({
-			type,
-			payload,
-		} as ExtensionRequest<K>)
-		.catch(
-			() =>
-				({
-					ok: false,
-					status: 0,
-					message: "Unavailable",
-				}) as const,
-		);
-}
+) => sendRuntimeMessage(type, payload);
 
 type CardRefs = {
 	usage: HTMLSpanElement;

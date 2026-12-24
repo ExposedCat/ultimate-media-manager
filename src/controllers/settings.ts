@@ -1,7 +1,6 @@
 import { Composer } from "grammy";
 import type { InputRichMessage } from "grammy/types";
 
-import { APP_ENV } from "../config/env.ts";
 import { escapeHtml } from "../helpers/html.ts";
 import { setChatSetting, setUserSetting } from "../services/chat.ts";
 import { enabledLanguages, parseLanguages } from "../services/languages.ts";
@@ -13,18 +12,11 @@ type SettingOption = {
 	key: Exclude<keyof Settings, "slideshowDelay" | "languages">;
 	labelKey: string;
 	commandId: string;
-	adminOnly?: boolean;
 };
-
-const SETTING_COMMAND_PATTERN = /^set_([a-z0-9]+)_(on|off)$/;
 
 const OPTIONS: SettingOption[] = [
 	{ key: "cleanup", labelKey: "option.cleanup", commandId: "clp" },
-	{
-		key: "captionReddit",
-		labelKey: "option.captionReddit",
-		commandId: "cpr",
-	},
+	{ key: "captionReddit", labelKey: "option.captionReddit", commandId: "cpr" },
 	{
 		key: "captionSoundcloud",
 		labelKey: "option.captionSoundcloud",
@@ -35,11 +27,7 @@ const OPTIONS: SettingOption[] = [
 		labelKey: "option.captionInstagram",
 		commandId: "cpig",
 	},
-	{
-		key: "captionTiktok",
-		labelKey: "option.captionTiktok",
-		commandId: "cptt",
-	},
+	{ key: "captionTiktok", labelKey: "option.captionTiktok", commandId: "cptt" },
 	{
 		key: "captionTwitter",
 		labelKey: "option.captionTwitter",
@@ -55,69 +43,24 @@ const OPTIONS: SettingOption[] = [
 		labelKey: "option.captionPinterest",
 		commandId: "cppn",
 	},
-	{
-		key: "youtubeClip",
-		labelKey: "option.youtubeClip",
-		commandId: "clip",
-	},
-	{
-		key: "errors",
-		labelKey: "option.errors",
-		commandId: "err",
-		adminOnly: true,
-	},
+	{ key: "youtubeClip", labelKey: "option.youtubeClip", commandId: "clip" },
 ];
 
 const OPTION_BY_COMMAND_ID = new Map(
 	OPTIONS.map((option) => [option.commandId, option]),
 );
-const SETTING_COMMANDS = OPTIONS.flatMap((option) => [
-	`set_${option.commandId}_on`,
-	`set_${option.commandId}_off`,
-]);
+
 type SettingsTarget = {
 	settings: Settings;
 	replace: (settings: Settings) => void;
-	set: <K extends keyof Settings>(
-		key: K,
-		value: Settings[K],
-	) => Promise<unknown>;
+	set: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
 };
 
-function isAdmin(userId: number | undefined) {
-	return APP_ENV.ADMIN_ID !== undefined && String(userId) === APP_ENV.ADMIN_ID;
-}
-
-function getCommandName(text: string) {
-	const [command] = text.split(/\s+/, 1);
-	return command?.replace(/^\//, "").split("@")[0];
-}
-
-function parseSettingCommand(text: string) {
-	const commandName = getCommandName(text);
-	const match = commandName?.match(SETTING_COMMAND_PATTERN);
-	if (!match) {
-		return null;
-	}
-
-	const [, commandId, state] = match;
-	const target = OPTION_BY_COMMAND_ID.get(commandId);
-	if (!target) {
-		return null;
-	}
-
-	return { target, value: state === "on" };
-}
-
 function renderSettingsOptions(ctx: CustomContext, settings: Settings): string {
-	const options = OPTIONS.filter(
-		(target) => !target.adminOnly || isAdmin(ctx.from?.id),
-	)
-		.map((target) => {
-			const enabled = settings[target.key];
-			return `<p>${escapeHtml(ctx.i18n.t(target.labelKey))} ${toggleButton(ctx, target.commandId, enabled)}</p>`;
-		})
-		.join("\n");
+	const options = OPTIONS.map((target) => {
+		const enabled = settings[target.key];
+		return `<p>${escapeHtml(ctx.i18n.t(target.labelKey))} ${toggleButton(ctx, target.commandId, enabled)}</p>`;
+	}).join("\n");
 	const delay = slideshowDelay(settings);
 	const slider = `<p>${escapeHtml(ctx.i18n.t("option.slideshow"))} ${toggleButton(ctx, "sld", delay > 0)}</p>`;
 	const languages = `<p>${escapeHtml(ctx.i18n.t("languagesLine", { languages: enabledLanguages(settings).join(", ") }))}</p>`;
@@ -250,15 +193,6 @@ settingsController.callbackQuery(/^settings:/, async (ctx) => {
 		key = "slideshowDelay";
 		value = slideshowDelay(target.settings) > 0 ? 0 : 1;
 	} else if (option) {
-		if (option.adminOnly && !isAdmin(ctx.from.id)) {
-			await ctx.answerCallbackQuery({
-				text: ctx.i18n.t("optionAdminOnly", {
-					option: ctx.i18n.t(option.labelKey),
-				}),
-				show_alert: true,
-			});
-			return;
-		}
 		key = option.key;
 		value = !target.settings[key];
 	} else if (delay) {
@@ -276,7 +210,7 @@ settingsController.callbackQuery(/^settings:/, async (ctx) => {
 	try {
 		const settings = { ...target.settings, [key]: value };
 		if (target.settings[key] !== value) {
-			await target.set(key, value);
+			target.set(key, value);
 			target.replace(settings);
 		}
 		saved = true;
@@ -310,10 +244,6 @@ settingsController.callbackQuery(/^settings:/, async (ctx) => {
 });
 
 settingsController.command("settings", async (ctx) => {
-	if (!ctx.message) {
-		return;
-	}
-
 	const settingsTarget = getSettingsTarget(ctx);
 	if (!settingsTarget) {
 		await ctx.text("settingsGroupOnly", {}, settingsReplyExtra(ctx));
@@ -338,7 +268,7 @@ settingsController.command("lang", async (ctx) => {
 			return;
 		}
 		try {
-			await target.set("languages", languages);
+			target.set("languages", languages);
 			settings = { ...settings, languages };
 			target.replace(settings);
 		} catch {
@@ -352,56 +282,3 @@ settingsController.command("lang", async (ctx) => {
 		settingsReplyExtra(ctx),
 	);
 });
-
-for (const command of SETTING_COMMANDS) {
-	settingsController.command(command, async (ctx) => {
-		if (!ctx.message) {
-			return;
-		}
-
-		const settingsTarget = getSettingsTarget(ctx);
-		if (!settingsTarget) {
-			await ctx.text("settingsGroupOnly");
-			return;
-		}
-
-		const parsed = parseSettingCommand(ctx.message.text);
-		if (!parsed) {
-			await replySettings(ctx, settingsTarget.settings);
-			return;
-		}
-
-		const { target, value } = parsed;
-		if (target.adminOnly && !isAdmin(ctx.from?.id)) {
-			await ctx.text("optionAdminOnly", {
-				option: ctx.i18n.t(target.labelKey),
-			});
-			return;
-		}
-
-		const settings = { ...settingsTarget.settings, [target.key]: value };
-		await settingsTarget.set(target.key, value);
-		settingsTarget.replace(settings);
-
-		await replySettings(ctx, settings);
-	});
-}
-
-for (const value of [
-	"on",
-	"off",
-	...Array.from({ length: 11 }, (_, n) => String(n)),
-]) {
-	settingsController.command(`set_sld_${value}`, async (ctx) => {
-		const target = getSettingsTarget(ctx);
-		if (!target) {
-			await ctx.text("settingsGroupOnly");
-			return;
-		}
-		const delay = value === "on" ? 1 : value === "off" ? 0 : Number(value);
-		const settings = { ...target.settings, slideshowDelay: delay };
-		await target.set("slideshowDelay", delay);
-		target.replace(settings);
-		await replySettings(ctx, settings);
-	});
-}

@@ -189,3 +189,70 @@ test("Spotify stops after one direct retry when both routes are bot-blocked", as
 		globalThis.fetch = originalFetch;
 	}
 });
+
+test("Reddit retries denied WARP access directly once, and skips direct retry on 404", async () => {
+	const redditId = "1xo45dd";
+	const redditUrl = `https://www.reddit.com/r/teenagers/comments/${redditId}/haircut/`;
+	const imageUrl = "https://i.redd.it/photo.jpeg";
+	const redditFixture = (status = 200) => {
+		const requests: string[] = [];
+		const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+			const target = String(input);
+			requests.push(target);
+			if (target.endsWith("/access_token"))
+				return Response.json({ access_token: "test-token" });
+			if (target.startsWith("https://oauth.reddit.com/")) {
+				return status === 200
+					? Response.json([
+							{
+								data: {
+									children: [
+										{
+											data: {
+												id: redditId,
+												title: "Haircut",
+												post_hint: "image",
+												url: imageUrl,
+											},
+										},
+									],
+								},
+							},
+						])
+					: new Response(null, { status });
+			}
+			if (target === redditUrl || target.endsWith("/.rss?limit=1"))
+				return new Response(null, { status: 403 });
+			if (target === imageUrl)
+				return new Response(
+					init?.method === "HEAD" ? null : Uint8Array.of(255, 216, 255, 217),
+					{ headers: { "content-length": "4", "content-type": "image/jpeg" } },
+				);
+			throw new Error(`Unexpected request: ${target}`);
+		}) as typeof fetch;
+		return { fetch: fetcher, requests };
+	};
+
+	const original = globalThis.fetch;
+	try {
+		const directOk = redditFixture(200);
+		globalThis.fetch = directOk.fetch;
+		const res = await downloadWithPostfetch(
+			redditUrl,
+			{},
+			redditFixture(403).fetch,
+		);
+		assert(res?.type === "single");
+		expect(res.metadata?.title).toEqual("Haircut");
+		expect(directOk.requests).toContain(imageUrl);
+
+		const directUnused = redditFixture(200);
+		globalThis.fetch = directUnused.fetch;
+		await expect(
+			downloadWithPostfetch(redditUrl, {}, redditFixture(404).fetch),
+		).rejects.toThrow("Reddit post failed: 404");
+		expect(directUnused.requests).toEqual([]);
+	} finally {
+		globalThis.fetch = original;
+	}
+});

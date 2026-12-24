@@ -46,6 +46,11 @@ export const MEDIA_PAGES = [
 	"https://www.imgur.com/*",
 	"https://i.imgur.com/*",
 ];
-export const ALLOWED_PAGE_SENDER =
-	/^https:\/\/(?:(?:www\.)?x\.com|(?:www\.|m\.|music\.)?youtube\.com|(?:www\.)?instagram\.com|(?:www\.|m\.)?tiktok\.com|(?:www\.|old\.|sh\.)?reddit\.com|(?:www\.)?threads\.(?:com|net)|bsky\.app|(?:www\.|m\.)?facebook\.com|(?:www\.)?linkedin\.com|(?:www\.)?pinterest\.com|(?:m\.)?soundcloud\.com|open\.spotify\.com|(?:clips\.|www\.|m\.)?twitch\.tv|(?:www\.)?vimeo\.com|(?:www\.)?coub\.com|(?:www\.)?streamable\.com|(?:www\.)?redgifs\.com|(?:www\.|i\.)?imgur\.com)\//i;
+const ALL_PAGE_HOSTS = [...X_PAGES, ...YT_PAGES, ...MEDIA_PAGES].map((p) =>
+	p.slice("https://".length, -"/*".length).replaceAll(".", "\\."),
+);
+export const ALLOWED_PAGE_SENDER = new RegExp(
+	`^https://(?:${ALL_PAGE_HOSTS.join("|")})/`,
+	"i",
+);
 export const MAX_SELECTION = 20;

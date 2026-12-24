@@ -10,8 +10,7 @@
 		"dev:local": "bash scripts/dev-local.sh",
 		"check": "bun check",
 		"test": "bun test",
-		"test:postfetch": "bash scripts/test-local-postfetch.sh",
-		"verify": "bun check"
+		"test:postfetch": "bash scripts/test-local-postfetch.sh"
 	},
 	"dependencies": {
 		"@grammyjs/auto-retry": "2.0.2",

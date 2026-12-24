@@ -1,16 +1,13 @@
 import type { ContentScriptContext } from "wxt/utils/content-script-context";
-import { browser } from "wxt/browser";
 import pillCss from "../entrypoints/pill.css?inline";
 import type {
 	Chat,
-	ExtensionRequest,
-	ExtensionResponse,
 	QueueStatus,
 	RequestPayloads,
-	ResponsePayloads,
 	ShareRequest,
 	StashedPost,
 } from "./protocol";
+import { sendRuntimeMessage } from "./runtime";
 import type { ScreenTimeSite } from "./screentime";
 import { mountScreenTimeGuard } from "./screentime-guard";
 import { MAX_SELECTION } from "./settings";
@@ -56,24 +53,11 @@ function button(label: string, className: string) {
 	return element;
 }
 
-function request<K extends keyof RequestPayloads>(
+const request = <K extends keyof RequestPayloads>(
 	type: K,
 	payload: RequestPayloads[K],
-) {
-	return browser.runtime
-		.sendMessage<ExtensionRequest<K>, ExtensionResponse<ResponsePayloads[K]>>({
-			type,
-			payload,
-		} as ExtensionRequest<K>)
-		.catch(
-			() =>
-				({
-					ok: false,
-					status: 0,
-					message: "Couldn’t reach Stash. Please try again.",
-				}) as const,
-		);
-}
+) =>
+	sendRuntimeMessage(type, payload, "Couldn’t reach Stash. Please try again.");
 
 function initials(name: string) {
 	return (

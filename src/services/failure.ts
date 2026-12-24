@@ -1,4 +1,4 @@
-export type MediaSendFailureReason =
+type MediaSendFailureReason =
 	| "fileTooLarge"
 	| "unsupportedMedia"
 	| "processingFailed"

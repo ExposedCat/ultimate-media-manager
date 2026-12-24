@@ -1,15 +1,17 @@
 import {
+	type BlueskyExtra,
 	type MediaClip,
 	type MediaItem,
 	type PostMetadata,
 	type PostfetchResult,
+	type ThreadsExtra,
 	type TwitterExtra,
 	downloadBlob,
 	postfetch,
 } from "@postfetch/core";
 
 import { APP_ENV } from "../config/env.ts";
-import type { PostCaptionMeta, PostPollMeta } from "./caption.ts";
+import type { PostCaptionMeta } from "./caption.ts";
 import { commentSections } from "./comment-sections.ts";
 import { isRedditAccessDenied, isYoutubeBotCheck } from "./failure.ts";
 import {
@@ -25,7 +27,7 @@ import { type SourceType, supportsComments } from "./sources.ts";
 import { prepareDownloadedMp4 } from "./video-compress.ts";
 import { warpFetch } from "./warp.ts";
 
-export const POSTFETCH_MAX_BYTES = 50_000_000;
+const POSTFETCH_MAX_BYTES = 50_000_000;
 
 export type MediaDownloadOptions = {
 	slideshowDelay?: number;
@@ -154,7 +156,7 @@ export async function downloadResolvedPostfetch(
 		: { type: "text", metadata: meta, cacheScope };
 }
 
-export async function downloadPostfetchItems(
+async function downloadPostfetchItems(
 	result: PostfetchResult,
 	options: { slideshowDelay?: number } = {},
 	fetcher: typeof fetch | undefined = warpFetch,
@@ -200,13 +202,9 @@ async function downloadSlideshow(
 	};
 }
 
-// Accept parent, Community Note, and poll metadata across Postfetch versions.
-type TwitterMetadata = PostMetadata & {
-	extra?: TwitterExtra & {
-		parentTweet?: { id: string; metadata: TwitterMetadata };
-		communityNote?: { text: string; urls?: string[] };
-		poll?: PostPollMeta;
-	};
+type TwitterMetadata = PostMetadata & { extra?: TwitterExtra };
+type ThreadedMetadata = PostMetadata & {
+	extra?: ThreadsExtra | BlueskyExtra;
 };
 
 function twitterLanguageScope(
@@ -253,24 +251,11 @@ export function buildCacheScope(
 	if (result.platform === "twitter") {
 		Object.assign(
 			scope,
-			twitterLanguageScope(
-				result.metadata as TwitterMetadata | undefined,
-				options.languages,
-			),
+			twitterLanguageScope(result.metadata, options.languages),
 		);
 	}
 	return scope;
 }
-
-// Accept Threads metadata while deployments transition to the next Postfetch release.
-type ThreadsMetadata = PostMetadata & {
-	extra?: {
-		replyToId?: string;
-		isReply?: boolean;
-		quoteCount?: number;
-		quotedPost?: { id: string; metadata: ThreadsMetadata };
-	};
-};
 
 export function toCaptionMeta(
 	result: PostfetchResult,
@@ -281,34 +266,17 @@ export function toCaptionMeta(
 	if (result.platform === "twitter") {
 		return toTwitterCaptionMeta(result.metadata, result.id, result.items);
 	}
-	if ((result.platform as string) === "threads") {
-		return toThreadsCaptionMeta(
-			result.metadata as ThreadsMetadata,
-			result.id,
-			result.items,
-		);
-	}
-	if ((result.platform as string) === "bluesky") {
-		return toThreadsCaptionMeta(
-			result.metadata as ThreadsMetadata,
-			result.id,
-			result.items,
-		);
+	if (result.platform === "threads" || result.platform === "bluesky") {
+		return toThreadedCaptionMeta(result.metadata, result.id, result.items);
 	}
 	const meta = result.metadata;
-	// Read the optional fallback marker while the published dependency catches up.
-	const spotifyExtra =
-		result.platform === "spotify"
-			? (result.metadata.extra as {
-					youtubeUrl?: string;
-					youtubeLiveFallback?: boolean;
-				})
-			: undefined;
 	return {
 		...toBaseCaptionMeta(meta),
 		...(result.platform === "spotify" && {
-			youtubeUrl: spotifyExtra?.youtubeUrl,
-			...(spotifyExtra?.youtubeLiveFallback && { youtubeLiveFallback: true }),
+			youtubeUrl: result.metadata.extra?.youtubeUrl,
+			...(result.metadata.extra?.youtubeLiveFallback && {
+				youtubeLiveFallback: true,
+			}),
 		}),
 		...(result.platform === "reddit" && {
 			mediaCount: result.items.length,
@@ -320,7 +288,7 @@ export function toCaptionMeta(
 		}),
 		subreddit:
 			result.platform === "reddit"
-				? result.metadata?.extra?.subreddit
+				? result.metadata.extra?.subreddit
 				: undefined,
 	};
 }
@@ -371,13 +339,16 @@ function toTwitterCaptionMeta(
 	};
 }
 
-function toThreadsCaptionMeta(
-	meta: ThreadsMetadata,
+function toThreadedCaptionMeta(
+	meta: ThreadedMetadata,
 	postId: string,
 	items: PostfetchResult["items"],
 ): PostCaptionMeta {
 	const quoted = meta.extra?.quotedPost;
-	const isComment = !!(meta.extra?.isReply || meta.extra?.replyToId);
+	const isReply = Boolean(
+		(meta.extra && "isReply" in meta.extra && meta.extra.isReply) ||
+			meta.extra?.replyToId,
+	);
 	const ownItems = items.filter((item) => item.id === postId);
 	const linkPreviewCount = ownItems.filter(
 		(item) => item.role === "linkPreview",
@@ -386,11 +357,11 @@ function toThreadsCaptionMeta(
 		...toBaseCaptionMeta(meta),
 		postId,
 		...(meta.extra?.replyToId && { replyToId: meta.extra.replyToId }),
-		...(isComment && { isComment: true }),
+		...(isReply && { isComment: true }),
 		mediaCount: ownItems.length,
 		...(linkPreviewCount > 0 && { linkPreviewCount }),
 		quotedPost: quoted
-			? toThreadsCaptionMeta(quoted.metadata, quoted.id, items)
+			? toThreadedCaptionMeta(quoted.metadata, quoted.id, items)
 			: undefined,
 	};
 }

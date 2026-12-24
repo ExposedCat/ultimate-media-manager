@@ -1,5 +1,4 @@
 import type { Database as SqliteDatabase } from "bun:sqlite";
-import type { InputRichMessageWithoutUpload } from "grammy/types";
 
 export type Settings = {
 	/** Allowed original X text languages, ordered by translation preference. */
@@ -15,7 +14,6 @@ export type Settings = {
 	captionTwitter: boolean;
 	captionYoutube: boolean;
 	captionPinterest: boolean;
-	errors: boolean;
 };
 
 export type Chat = {
@@ -27,22 +25,6 @@ export type Chat = {
 export type UserSettings = {
 	userId: number;
 	settings: Settings;
-};
-
-export type DeveloperNoticeCounter = {
-	chatId: number;
-	day: string;
-	mediaCount: number;
-};
-
-export type DeveloperNoticeRecord = {
-	_id: string;
-	chatId: number;
-	chatType: string;
-	mode: "group" | "guest";
-	sentAt: Date;
-	dismissedAt?: Date;
-	cleanMessage: InputRichMessageWithoutUpload;
 };
 
 export type AvatarEmojiRecord = {

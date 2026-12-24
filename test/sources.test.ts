@@ -22,7 +22,6 @@ test("matches Instagram posts with an optional username and query parameters", (
 			]) {
 				const url = `https://www.instagram.com/${path}${query}`;
 				expect(matcher(url).type).toEqual("instagram");
-				expect(matcher(url).fallbackUrl).toEqual(`https://www.ssinstagram.com/${path}${query}`);
 			}
 		}
 		expect(matcher("https://www.instagram.com/_.ved.musical._/?igsh=abc").type).toEqual(null);
@@ -42,7 +41,6 @@ test("matches Instagram share links while rejecting incomplete paths", () => {
 			for (const query of ["", "?igsh=abc"]) {
 				const url = `https://www.instagram.com/${path}${query}`;
 				expect(matcher(url).type).toEqual("instagram");
-				expect(matcher(url).fallbackUrl).toEqual(`https://www.ssinstagram.com/${path}${query}`);
 			}
 		}
 		for (const url of [
@@ -81,11 +79,10 @@ test("ignores TikTok profiles while accepting posts and short links", () => {
 	}
 });
 
-test("adds HTTPS to scheme-less URLs and their fallback links", () => {
+test("adds HTTPS to scheme-less URLs", () => {
 	const path = "x.com/morganlinton/status/2109709413032546346";
 	for (const matcher of [matchInput, matchDownloadCommandInput]) {
 		expect(matcher(path).type).toEqual("twitter");
-		expect(matcher(path).fallbackUrl).toEqual("https://fixupx.com/morganlinton/status/2109709413032546346");
 	}
 	expect(normalizeInputUrl(` ${path} `)).toEqual(`https://${path}`);
 	expect(normalizeInputUrl(`//${path}`)).toEqual(`https://${path}`);
@@ -101,7 +98,6 @@ test("matches LinkedIn shortlinks for messages and download commands", () => {
 			"lnkd.in/p/dCMkSApV",
 		]) {
 			expect(matcher(input).type).toEqual("linkedin");
-			expect(matcher(input).fallbackUrl).toEqual(normalizeInputUrl(input));
 		}
 		for (const input of [
 			"https://lnkd.in.example.com/p/dCMkSApV",
@@ -130,7 +126,6 @@ test("matches direct Facebook Reel URLs in messages and download commands", () =
 			"facebook.com/reel/1457734772608355#video",
 		]) {
 			expect(matcher(url).type).toEqual("facebook");
-			expect(matcher(url).fallbackUrl).toEqual(normalizeInputUrl(url));
 		}
 		for (const url of [
 			"https://www.facebook.com/reel/",
@@ -165,7 +160,6 @@ test("matches Threads posts, shortlinks, and share links while rejecting profile
 			"threads.com/share/BADl3Yd6fC",
 		]) {
 			expect(matcher(url).type).toEqual("threads");
-			expect(matcher(url).fallbackUrl).toEqual(normalizeInputUrl(url));
 		}
 		for (const url of [
 			"https://www.threads.com/",
@@ -221,4 +215,31 @@ test("matches Bluesky, Twitch, Coub, Vimeo, Streamable, RedGifs, and Imgur URLs 
 			expect(matcher(url).type).toEqual(null);
 		}
 	}
+});
+
+test("matches Spotify tracks, YouTube Music, and command-only YouTube videos", () => {
+	for (const matcher of [matchInput, matchDownloadCommandInput]) {
+		for (const url of [
+			"https://open.spotify.com/track/2qGURS7y8zM7STkxOLgnWO",
+			"open.spotify.com/track/2qGURS7y8zM7STkxOLgnWO",
+			"https://open.spotify.com/intl-de/track/2qGURS7y8zM7STkxOLgnWO/",
+			"https://open.spotify.com/embed/track/2qGURS7y8zM7STkxOLgnWO",
+		]) {
+			expect(matcher(url).type).toEqual("spotify");
+		}
+		expect(
+			matcher("https://music.youtube.com/watch?v=Lq2TmRzg19k").type,
+		).toEqual("youtubeMusic");
+		for (const url of [
+			"https://open.spotify.com/album/2qGURS7y8zM7STkxOLgnWO",
+			"https://open.spotify.com/playlist/2qGURS7y8zM7STkxOLgnWO",
+			"https://open.spotify.com/track/invalid",
+			"https://example.com/open.spotify.com/track/2qGURS7y8zM7STkxOLgnWO",
+		]) {
+			expect(matcher(url).type).toEqual(null);
+		}
+	}
+	const yt = "https://www.youtube.com/watch?v=Lq2TmRzg19k";
+	expect(matchInput(yt).type).toEqual(null);
+	expect(matchDownloadCommandInput(yt).type).toEqual("youtubeVideo");
 });

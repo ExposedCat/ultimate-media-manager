@@ -1,4 +1,5 @@
 import type { I18n } from "@grammyjs/i18n";
+import { APP_ENV } from "../config/env.ts";
 import type { Database } from "../types/database.ts";
 import type { Bot } from "../types/telegram.ts";
 import { StashAuth } from "./auth.ts";
@@ -91,21 +92,20 @@ async function downloadExtension(
 	});
 }
 
-export async function createStashHandler(
+export function createStashHandler(
 	database: Database,
 	bot: Bot,
 	i18n: I18n,
 ) {
-	const value = Bun.env.STASH_ORIGIN?.trim();
+	const value = APP_ENV.STASH_ORIGIN;
 	if (!value) return undefined;
 	const origin = configuredOrigin(value);
-	const id =
-		Bun.env.STASH_TELEGRAM_CLIENT_ID?.trim() || String(bot.botInfo.id);
-	const secret = Bun.env.STASH_TELEGRAM_CLIENT_SECRET?.trim();
+	const id = APP_ENV.STASH_TELEGRAM_CLIENT_ID ?? String(bot.botInfo.id);
+	const secret = APP_ENV.STASH_TELEGRAM_CLIENT_SECRET;
 	const auth = new StashAuth(database, origin, id, secret);
-	const chats = new StashChats(database, bot, Number(Bun.env.CACHE_CHAT_ID));
+	const chats = new StashChats(database, bot, APP_ENV.CACHE_CHAT_ID);
 	const shares = new StashShares(database, chats, bot, i18n);
-	await Promise.all([auth.init(), shares.init()]);
+	shares.init();
 
 	return async (request: Request): Promise<Response> => {
 		const url = new URL(request.url);
@@ -170,13 +170,13 @@ export async function createStashHandler(
 					});
 				}
 				if (path === "/api/shares" && method === "GET")
-					return json(await shares.queue(account));
+					return json(shares.queue(account));
 				if (
 					path.startsWith("/api/shares/") &&
 					path.endsWith("/dismiss") &&
 					method === "POST"
 				) {
-					await shares.dismiss(
+					shares.dismiss(
 						account,
 						path.slice("/api/shares/".length, -"/dismiss".length),
 					);
@@ -189,11 +189,11 @@ export async function createStashHandler(
 							{ message: "Choose a chat and up to 20 supported posts." },
 							400,
 						);
-					const { posts, status } = await shares.start(account, input);
+					const { posts, status } = shares.start(account, input);
 					return json({ posts }, status);
 				}
 				if (path.startsWith("/api/shares/") && method === "GET") {
-					const share = await shares.get(
+					const share = shares.get(
 						account,
 						path.slice("/api/shares/".length),
 					);

@@ -1,9 +1,9 @@
 import { GrammyError, HttpError } from "grammy";
+import { mapConcurrent } from "../helpers/concurrency.ts";
 import { escapeHtml } from "../helpers/html.ts";
 import { hydrateAuthorAvatars } from "../services/avatar-emoji.ts";
 import { responseCacheQuery } from "../services/cache-media.ts";
 import type { PostCaptionMeta } from "../services/caption.ts";
-import { reserveDeveloperNotice } from "../services/developer-notice.ts";
 import {
 	attributionMediaKind,
 	buildDownloadResponseBaseText,
@@ -416,14 +416,10 @@ export async function sendSelection(
 ) {
 	for (const useCache of [true, false]) {
 		const customEmoji = ctx.chat?.type !== "channel";
-		const resolvedItems = new Array<
-			NonNullable<Awaited<ReturnType<typeof resolveDirectLinkMedia>>>
-		>(request.posts.length);
-		let nextIndex = 0;
-		const worker = async () => {
-			while (nextIndex < request.posts.length) {
-				const index = nextIndex++;
-				const post = request.posts[index];
+		const resolvedItems = await mapConcurrent(
+			request.posts,
+			RESOLVE_CONCURRENCY,
+			async (post) => {
 				const sourceType = stashSourceType(post.url);
 				const resolved = await resolveDirectLinkMedia(
 					ctx,
@@ -432,16 +428,9 @@ export async function sendSelection(
 					useCache && sourceType === "twitter" ? post.media : undefined,
 					post.hasVideo,
 				);
-				if (!resolved)
-					throw new Error("Could not resolve the selected post");
-				resolvedItems[index] = resolved;
-			}
-		};
-		await Promise.all(
-			Array.from(
-				{ length: Math.min(RESOLVE_CONCURRENCY, request.posts.length) },
-				worker,
-			),
+				if (!resolved) throw new Error("Could not resolve the selected post");
+				return resolved;
+			},
 		);
 		const posts: Selected[] = [];
 		const cached: string[] = [];
@@ -496,7 +485,7 @@ export async function sendSelection(
 				data.metadata,
 			);
 			const credit = (meta?: PostCaptionMeta | null) =>
-				buildDownloadResponseBaseText(ctx, attribution, kind, undefined, meta);
+				buildDownloadResponseBaseText(ctx, attribution, kind, meta);
 			data.baseHtml = credit(data.metadata);
 			data.baseHtmlWithoutComments = credit({ ...data.metadata, comments: [] });
 		} else if (roots.length > 1) {
@@ -512,24 +501,14 @@ export async function sendSelection(
 			last.baseHtml = credit;
 			last.baseHtmlWithoutComments = credit;
 		}
-		const [hydrated, notice] = await Promise.all([
-			hydrateAuthorAvatars(
-				ctx,
-				roots.map((post) => post.data),
-			),
-			reserveDeveloperNotice({
-				...ctx,
-				from: ctx.from,
-			}),
-		]);
+		const hydrated = await hydrateAuthorAvatars(
+			ctx,
+			roots.map((post) => post.data),
+		);
 		try {
 			const sentMessage = await sendLinkPosts(
 				hydrated,
-				(message) =>
-					ctx.api.sendRichMessage(
-						request.chatId,
-						notice ? notice.appendTo(message) : message,
-					),
+				(message) => ctx.api.sendRichMessage(request.chatId, message),
 				hydrated.some((data) => Boolean(data.metadata?.comments?.length)),
 			);
 			if (posts.length === 1 && cached.length === 0) {
@@ -542,10 +521,8 @@ export async function sendSelection(
 					);
 				}
 			}
-			await notice?.commit();
 			return;
 		} catch (error) {
-			await notice?.rollback();
 			if (
 				error instanceof HttpError ||
 				(error instanceof GrammyError && error.error_code >= 500)

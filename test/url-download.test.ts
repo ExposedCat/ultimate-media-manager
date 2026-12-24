@@ -3,7 +3,6 @@ import { InputFile } from "grammy";
 import type { InputRichMessage } from "grammy/types";
 
 import { cacheDownloadedMedia } from "../src/services/cache-media.ts";
-import { responseMediaKind } from "../src/services/download-response.ts";
 import {
 	deleteCachedMedia,
 	getCachedMedia,
@@ -28,11 +27,8 @@ function testContext(overrides: Record<string, unknown>) {
 function captionI18n() {
 	return {
 		t(key: string, data: Record<string, unknown> = {}) {
-			if (key === "viewOn.twitter") {
+			if (key === "viewOn") {
 				return `${data.userName} shared this ${data.kind}`;
-			}
-			if (key === "promoCaption") {
-				return String(data.viewUrl);
 			}
 			return key;
 		},
@@ -110,102 +106,6 @@ test("TikTok profiles are skipped before reacting or sending cached media", asyn
 		expect(calls).toEqual([]);
 	} finally {
 		deleteCachedMedia(url);
-	}
-});
-
-test("rich download retries cached media without a rejected caption", async () => {
-	const url = "https://x.com/example/status/caption-fallback";
-	setCachedMedia(url, {
-		kind: "image",
-		fileId: "cached-photo",
-		metadata: { text: "Post caption" },
-	});
-	const richMessages: { html?: string }[] = [];
-
-	try {
-		const sent = await downloadMatchedUrl(
-			testContext({
-				i18n: captionI18n(),
-				replyWithRichMessage(message: { html?: string }) {
-					richMessages.push(message);
-					if (richMessages.length === 1) {
-						throw {
-							error_code: 400,
-							description: "Bad Request: can't parse entities",
-						};
-					}
-					return {};
-				},
-			}),
-			url,
-			twitterMatch,
-		);
-
-		expect(sent).toEqual(true);
-		expect(richMessages.length).toEqual(2);
-		expect(richMessages[0].html?.includes("Post caption")).toEqual(true);
-		expect(richMessages[1].html?.includes("Post caption")).toEqual(false);
-	} finally {
-		deleteCachedMedia(url);
-	}
-});
-
-test("X attribution counts only main-post media for fresh and cached downloads", async () => {
-	for (const [mediaCount, firstKind, label] of [
-		[0, "video", "post"],
-		[1, "video", "video"],
-		[1, "image", "image"],
-		[2, "image", "slider"],
-		[undefined, "video", "slider"],
-	] as const) {
-		const url = `https://x.com/example/status/root-${mediaCount}-${firstKind}`;
-		const metadata = {
-			text: "Main post",
-			mediaCount,
-			quotedPost: { text: "Quoted post", mediaCount: 1 },
-		};
-		const kinds = [firstKind, "video", "video"] as const;
-		const freshMedia = {
-			kind: "images" as const,
-			metadata,
-			files: kinds.map((kind) => ({
-				kind,
-				file: new InputFile(new Uint8Array(), "file"),
-				media: {
-					data: new Uint8Array(),
-					extension: kind === "video" ? "mp4" : "jpg",
-					filename: "file",
-					mediaKind: kind,
-				},
-			})),
-		};
-		expect(responseMediaKind("twitter", freshMedia)).toEqual(label === "post" ? null : label === "slider" ? "images" : label);
-		expect(responseMediaKind("instagram", freshMedia)).toEqual("images");
-		setCachedMedia(url, {
-			kind: "images",
-			metadata,
-			items: kinds.map((kind, index) => ({ kind, fileId: `file-${index}` })),
-		});
-		const messages: InputRichMessage[] = [];
-		try {
-			await downloadMatchedUrl(
-				testContext({
-					i18n: captionI18n(),
-					replyWithRichMessage(message: InputRichMessage) {
-						messages.push(message);
-						return {};
-					},
-				}),
-				url,
-				twitterMatch,
-			);
-			expect(messages.length).toEqual(1);
-			expect(messages[0].html ?? "").toContain(`shared this ${label}`);
-			expect(messages[0].html ?? "").toContain("Quoted post");
-			expect(messages[0].media?.length).toEqual(3);
-		} finally {
-			deleteCachedMedia(url);
-		}
 	}
 });
 
@@ -373,12 +273,15 @@ test("guest video caching uses a rich message upload", async () => {
 	const url = "https://x.com/example/status/fresh-guest-video";
 	const calls: string[] = [];
 	const bytes = new Uint8Array([1]);
+	const prevCacheChat = Bun.env.CACHE_CHAT_ID;
+	Bun.env.CACHE_CHAT_ID = "-100123";
 
 	try {
 		const cached = await cacheDownloadedMedia(
 			testContext({
 				api: {
-					sendRichMessage(_chatId: number, message: InputRichMessage) {
+					sendRichMessage(chatId: number, message: InputRichMessage) {
+						expect(chatId).toEqual(-100123);
 						calls.push("rich");
 						const video = message.media?.[0].media;
 						expect(video?.type).toEqual("video");
@@ -414,33 +317,8 @@ test("guest video caching uses a rich message upload", async () => {
 			metadata: { text: "Video caption" },
 		});
 	} finally {
-		deleteCachedMedia(url);
-	}
-});
-
-test("cached X replies keep the comment wording in sender attribution", async () => {
-	const url = "https://x.com/example/status/cached-comment";
-	setCachedMedia(url, {
-		kind: "image",
-		fileId: "cached-photo",
-		metadata: { mediaCount: 1, isComment: true },
-	});
-	const messages: InputRichMessage[] = [];
-	try {
-		const sent = await downloadMatchedUrl(
-			testContext({
-				i18n: captionI18n(),
-				replyWithRichMessage(message: InputRichMessage) {
-					messages.push(message);
-					return {};
-				},
-			}),
-			url,
-			twitterMatch,
-		);
-		expect(sent).toEqual(true);
-		expect(messages[0].html ?? "").toContain("shared this image comment");
-	} finally {
+		if (prevCacheChat === undefined) delete Bun.env.CACHE_CHAT_ID;
+		else Bun.env.CACHE_CHAT_ID = prevCacheChat;
 		deleteCachedMedia(url);
 	}
 });

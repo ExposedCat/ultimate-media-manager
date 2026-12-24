@@ -1,5 +1,6 @@
 import type { Database as SqliteDatabase } from "bun:sqlite";
 
+import { LruCache } from "../helpers/lru.ts";
 import type {
 	Chat,
 	Database,
@@ -19,14 +20,9 @@ export const DEFAULT_SETTINGS: Settings = {
 	captionTwitter: true,
 	captionYoutube: true,
 	captionPinterest: true,
-	errors: false,
 };
 
 const MAX_CACHE_ENTRIES = 4_096;
-
-type StoredSettings = Partial<Omit<Settings, "youtubeClip">> & {
-	youtubeClip?: boolean | { enabled?: boolean };
-};
 
 type ChatRow = {
 	chat_id: number;
@@ -40,8 +36,8 @@ type UserRow = {
 };
 
 type ChatStore = {
-	chats: Map<number, Chat>;
-	users: Map<number, UserSettings | null>;
+	chats: LruCache<number, Chat>;
+	users: LruCache<number, UserSettings | null>;
 	upsertChat: ReturnType<SqliteDatabase["prepare"]>;
 	updateChatTitle: ReturnType<SqliteDatabase["prepare"]>;
 	selectChatSettings: ReturnType<SqliteDatabase["prepare"]>;
@@ -57,8 +53,8 @@ function getStore(db: Database): ChatStore {
 	const existing = stores.get(db.sqlite);
 	if (existing) return existing;
 	const store: ChatStore = {
-		chats: new Map(),
-		users: new Map(),
+		chats: new LruCache(MAX_CACHE_ENTRIES),
+		users: new LruCache(MAX_CACHE_ENTRIES),
 		upsertChat: db.sqlite.prepare(
 			`INSERT INTO chats (chat_id, title, settings)
 			 VALUES (?, ?, ?)
@@ -88,39 +84,12 @@ function getStore(db: Database): ChatStore {
 	return store;
 }
 
-function lruGet<K, V>(map: Map<K, V>, key: K): V | undefined {
-	if (!map.has(key)) return undefined;
-	const value = map.get(key) as V;
-	map.delete(key);
-	map.set(key, value);
-	return value;
-}
-
-function lruSet<K, V>(map: Map<K, V>, key: K, value: V) {
-	map.delete(key);
-	if (map.size >= MAX_CACHE_ENTRIES) {
-		const oldest = map.keys().next().value;
-		if (oldest !== undefined) map.delete(oldest);
-	}
-	map.set(key, value);
-}
-
-export function mergeSettings(stored?: StoredSettings): Settings {
-	const merged = { ...DEFAULT_SETTINGS, ...stored };
-	const clip = stored?.youtubeClip;
-	return {
-		...merged,
-		youtubeClip:
-			typeof clip === "boolean"
-				? clip
-				: typeof clip?.enabled === "boolean"
-					? clip.enabled
-					: DEFAULT_SETTINGS.youtubeClip,
-	};
+export function mergeSettings(stored?: Partial<Settings>): Settings {
+	return { ...DEFAULT_SETTINGS, ...stored };
 }
 
 function parseSettings(raw: string): Settings {
-	return mergeSettings(JSON.parse(raw) as StoredSettings);
+	return mergeSettings(JSON.parse(raw) as Partial<Settings>);
 }
 
 function cloneChat(chat: Chat): Chat {
@@ -144,20 +113,13 @@ function cloneUser(user: UserSettings): UserSettings {
 	};
 }
 
-export function clearChatCache(db: Database) {
-	const store = stores.get(db.sqlite);
-	if (!store) return;
-	store.chats.clear();
-	store.users.clear();
-}
-
-export async function getOrCreateChat(args: {
+export function getOrCreateChat(args: {
 	db: Database;
 	chatId: number;
 	title: string;
-}): Promise<Chat> {
+}): Chat {
 	const store = getStore(args.db);
-	const cached = lruGet(store.chats, args.chatId);
+	const cached = store.chats.get(args.chatId);
 	if (cached) {
 		if (cached.title !== args.title) {
 			store.updateChatTitle.run(args.title, args.chatId);
@@ -176,16 +138,16 @@ export async function getOrCreateChat(args: {
 		title: row.title,
 		settings: parseSettings(row.settings),
 	};
-	lruSet(store.chats, args.chatId, chat);
+	store.chats.set(args.chatId, chat);
 	return cloneChat(chat);
 }
 
-export async function setChatSetting<K extends keyof Settings>(args: {
+export function setChatSetting<K extends keyof Settings>(args: {
 	db: Database;
 	chatId: number;
 	key: K;
 	value: Settings[K];
-}): Promise<void> {
+}): void {
 	const store = getStore(args.db);
 	const row = store.selectChatSettings.get(args.chatId) as
 		| { settings: string }
@@ -196,19 +158,19 @@ export async function setChatSetting<K extends keyof Settings>(args: {
 		[args.key]: args.value,
 	};
 	store.updateChatSettings.run(JSON.stringify(next), args.chatId);
-	const cached = store.chats.get(args.chatId);
+	const cached = store.chats.peek(args.chatId);
 	if (cached) {
 		cached.settings = next;
 	}
 }
 
-export async function getUserSettings(args: {
+export function getUserSettings(args: {
 	db: Database;
 	userId: number;
-}): Promise<UserSettings | null> {
+}): UserSettings | null {
 	const store = getStore(args.db);
 	if (store.users.has(args.userId)) {
-		const cached = lruGet(store.users, args.userId) ?? null;
+		const cached = store.users.get(args.userId) ?? null;
 		return cached ? cloneUser(cached) : null;
 	}
 
@@ -216,16 +178,16 @@ export async function getUserSettings(args: {
 	const user = row
 		? { userId: row.user_id, settings: parseSettings(row.settings) }
 		: null;
-	lruSet(store.users, args.userId, user);
+	store.users.set(args.userId, user);
 	return user ? cloneUser(user) : null;
 }
 
-export async function getOrCreateUserSettings(args: {
+export function getOrCreateUserSettings(args: {
 	db: Database;
 	userId: number;
-}): Promise<UserSettings> {
+}): UserSettings {
 	const store = getStore(args.db);
-	const cached = lruGet(store.users, args.userId);
+	const cached = store.users.get(args.userId);
 	if (cached) {
 		return cloneUser(cached);
 	}
@@ -236,16 +198,16 @@ export async function getOrCreateUserSettings(args: {
 		userId: row.user_id,
 		settings: parseSettings(row.settings),
 	};
-	lruSet(store.users, args.userId, user);
+	store.users.set(args.userId, user);
 	return cloneUser(user);
 }
 
-export async function setUserSetting<K extends keyof Settings>(args: {
+export function setUserSetting<K extends keyof Settings>(args: {
 	db: Database;
 	userId: number;
 	key: K;
 	value: Settings[K];
-}): Promise<void> {
+}): void {
 	const store = getStore(args.db);
 	const row = store.selectUser.get(args.userId) as UserRow | null;
 	if (!row) return;
@@ -254,7 +216,7 @@ export async function setUserSetting<K extends keyof Settings>(args: {
 		[args.key]: args.value,
 	};
 	store.updateUserSettings.run(JSON.stringify(next), args.userId);
-	const cached = store.users.get(args.userId);
+	const cached = store.users.peek(args.userId);
 	if (cached) {
 		cached.settings = next;
 	}

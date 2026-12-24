@@ -166,11 +166,6 @@ const DOWNLOAD_COMMAND_SOURCES: MediaSource[] = [
 	{ type: "youtubeVideo", match: "youtube.com/embed/" },
 ];
 
-const PROXIES: Record<string, [string, string]> = {
-	instagram: ["instagram.com", "ssinstagram.com"],
-	twitter: ["x.com", "fixupx.com"],
-};
-
 function matchesSource(input: string, match: string | RegExp) {
 	return typeof match === "string" ? input.includes(match) : match.test(input);
 }
@@ -178,12 +173,10 @@ function matchesSource(input: string, match: string | RegExp) {
 export type MatchInputResult =
 	| {
 			type: MediaSource["type"];
-			fallbackUrl?: string;
 			match: string | RegExp;
 	  }
 	| {
 			type: null;
-			fallbackUrl: null;
 			match: null;
 	  };
 
@@ -200,12 +193,10 @@ function matchWithSources(
 	const url = normalizeInputUrl(input);
 	for (const { type, match } of sources) {
 		if (matchesSource(url, match)) {
-			const fallbackUrl = PROXIES[type] ? url.replace(...PROXIES[type]) : url;
-
-			return { type, fallbackUrl, match };
+			return { type, match };
 		}
 	}
-	return { type: null, fallbackUrl: null, match: null };
+	return { type: null, match: null };
 }
 
 export type InputMatcher = (input: string) => MatchInputResult;

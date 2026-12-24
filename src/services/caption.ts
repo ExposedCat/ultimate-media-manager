@@ -7,7 +7,7 @@ import type { SourceType } from "./sources.ts";
 // Normalized, transport-agnostic subset of postfetch metadata that the caption
 // renderer needs. Mapped from the library result at the resolver boundary so the
 // library's own types never leak deeper into the bot.
-export type PostPollChoiceMeta = {
+type PostPollChoiceMeta = {
 	label: string;
 	count: number;
 	percentage: number;
@@ -47,11 +47,11 @@ export type PostCaptionMeta = {
 	poll?: PostPollMeta;
 };
 
-export type CaptionSetting = Extract<keyof Settings, `caption${string}`>;
+type CaptionSetting = Extract<keyof Settings, `caption${string}`>;
 
 // Sources without a dedicated setting remain enabled so their Postfetch
 // metadata can still be rendered.
-export const CAPTION_SETTING: Partial<Record<SourceType, CaptionSetting>> = {
+const CAPTION_SETTING: Partial<Record<SourceType, CaptionSetting>> = {
 	reddit: "captionReddit",
 	soundcloud: "captionSoundcloud",
 	instagram: "captionInstagram",

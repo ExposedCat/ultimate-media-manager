@@ -23,7 +23,7 @@ export type CachedMedia =
 			metadata?: PostCaptionMeta;
 	  };
 
-export type CachedMediaGroupItem = {
+type CachedMediaGroupItem = {
 	kind: "image" | "video";
 	fileId: string;
 };

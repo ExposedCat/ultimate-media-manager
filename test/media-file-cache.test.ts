@@ -4,6 +4,7 @@ import {
 	deleteCachedMedia,
 	getCachedMedia,
 	getCachedMediaFromRichMessage,
+	normalizeMediaCacheUrl,
 	setCachedMedia,
 } from "../src/services/media-file-cache.ts";
 
@@ -161,5 +162,34 @@ test("cached captions are separate for each ordered language preference", () => 
 		expect(getCachedMedia(url, { slideshowDelay: 1 })).toEqual(null);
 	} finally {
 		deleteCachedMedia(url);
+	}
+});
+
+test("normalizeMediaCacheUrl strips tracking params while preserving content params", () => {
+	expect(
+		normalizeMediaCacheUrl(
+			"https://www.instagram.com/reel/abc/?igsh=xyz123&utm_source=ig_web_copy_link",
+		),
+	).toEqual("https://www.instagram.com/reel/abc");
+	expect(
+		normalizeMediaCacheUrl(
+			"https://www.instagram.com/p/abc/?img_index=2&igsh=xyz",
+		),
+	).toEqual("https://www.instagram.com/p/abc?img_index=2");
+	expect(
+		normalizeMediaCacheUrl("https://x.com/user/status/12345?s=46&t=abcdef"),
+	).toEqual("https://x.com/user/status/12345");
+	expect(
+		normalizeMediaCacheUrl(
+			"https://www.youtube.com/watch?v=abc123&si=trackme&t=30",
+		),
+	).toEqual("https://www.youtube.com/watch?t=30&v=abc123");
+
+	const base = "https://x.com/user/status/99999";
+	try {
+		setCachedMedia(`${base}?s=20&t=first`, { kind: "image", fileId: "f1" });
+		expect(getCachedMedia(`${base}?s=46&t=second`)?.kind).toEqual("image");
+	} finally {
+		deleteCachedMedia(base);
 	}
 });

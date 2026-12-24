@@ -1,6 +1,5 @@
 import type { I18n } from "@grammyjs/i18n";
 import { logs } from "@opentelemetry/api-logs";
-import { DEFAULT_SETTINGS } from "../services/chat.ts";
 import type { Database } from "../types/database.ts";
 import type { Bot } from "../types/telegram.ts";
 import type { StashAccount } from "./auth.ts";
@@ -50,7 +49,7 @@ export class StashShares {
 		return this.lastSortOrder;
 	}
 
-	async init() {
+	init() {
 		const maxRow = this.db.sqlite
 			.query<{ max_order: number | null }, []>(
 				"SELECT MAX(sort_order) AS max_order FROM stash_shares",
@@ -116,7 +115,7 @@ export class StashShares {
 		);
 	}
 
-	async get(account: StashAccount, id: string) {
+	get(account: StashAccount, id: string) {
 		if (!shareId.test(id)) return null;
 		const row = this.db.sqlite
 			.query<{ posts: string }, [string]>(
@@ -126,7 +125,7 @@ export class StashShares {
 		return row ? { posts: JSON.parse(row.posts) as Post[] } : null;
 	}
 
-	async queue(account: StashAccount) {
+	queue(account: StashAccount) {
 		const activeRow = this.db.sqlite
 			.query<{ count: number }, [number]>(
 				`SELECT COUNT(*) AS count
@@ -164,7 +163,7 @@ export class StashShares {
 		};
 	}
 
-	async dismiss(account: StashAccount, id: string) {
+	dismiss(account: StashAccount, id: string) {
 		if (!shareId.test(id)) return;
 		this.db.sqlite
 			.query(
@@ -175,7 +174,7 @@ export class StashShares {
 			.run(`${account.id}:${id}`);
 	}
 
-	async start(account: StashAccount, request: ShareRequest) {
+	start(account: StashAccount, request: ShareRequest) {
 		const id = `${account.id}:${request.id}`;
 		const posts: Post[] = request.posts.map(({ url }) => ({
 			url,
@@ -210,7 +209,7 @@ export class StashShares {
 
 	private wake() {
 		this.wakeRequested = true;
-		if (!this.pumping) void this.pump();
+		if (!this.pumping) this.pump();
 	}
 
 	private claimNextShare(): Share | null {
@@ -264,7 +263,7 @@ export class StashShares {
 		})();
 	}
 
-	private async pump() {
+	private pump() {
 		this.pumping = true;
 		try {
 			do {
@@ -312,7 +311,6 @@ export class StashShares {
 				throw new Error("Chat access revoked");
 			}
 			const record = destination.settings;
-			const settings = { ...DEFAULT_SETTINGS, ...record.settings };
 			const logger = logs.getLogger("grammyjs-opentelemetry");
 			await sendSelection(
 				{
@@ -332,8 +330,8 @@ export class StashShares {
 						},
 					} as NonNullable<Parameters<typeof sendSelection>[0]["telemetry"]>,
 					objects: {
-						chat: "chatId" in record ? { ...record, settings } : null,
-						user: "userId" in record ? { ...record, settings } : null,
+						chat: "chatId" in record ? record : null,
+						user: "userId" in record ? record : null,
 						guestReceiverUser: null,
 						guestSenderUser: null,
 					},
