@@ -125,8 +125,26 @@ function createFakeTelegramStickerApi() {
 		},
 	};
 
+	const makeApiHandle = () =>
+		({
+			getStickerSet: api.getStickerSet,
+			createNewStickerSet: api.createNewStickerSet,
+			addStickerToSet: api.addStickerToSet,
+			replaceStickerInSet: api.replaceStickerInSet,
+		}) as unknown as NonNullable<AvatarHydrateContext["api"]>;
+
+	const rotateFileIds = (suffix: string) => {
+		for (const stickers of packs.values()) {
+			for (const sticker of stickers) {
+				sticker.file_id = `${sticker.file_id}_${suffix}`;
+			}
+		}
+	};
+
 	return {
 		api: api as unknown as NonNullable<AvatarHydrateContext["api"]>,
+		makeApiHandle,
+		rotateFileIds,
 		packs,
 		calls,
 	};
@@ -426,4 +444,197 @@ test("hydrateAuthorAvatars skips channels and non-Twitter/Threads posts and tole
 	);
 	expect(fetchCount).toEqual(1);
 	expect(failed[0]?.metadata?.authorAvatarEmojiId).toBeUndefined();
+});
+
+test("hydrateAuthorAvatars shares pack state across distinct Api instances and never binds another author's sticker", async () => {
+	const testDb = createAvatarTestDb();
+	const tg = createFakeTelegramStickerApi();
+	const fetcher = (async () =>
+		new Response(TINY_PNG, { status: 200 })) as unknown as typeof fetch;
+	const opts = {
+		ownerId: 999,
+		fetcher,
+		renderPng: async (bytes: Uint8Array) => bytes,
+	};
+
+	const stashApi = tg.makeApiHandle();
+	const first = await hydrateAuthorAvatars(
+		{ api: stashApi, db: testDb.db, me: { username: "MediaViewApp" } },
+		[
+			makeTwitterPost({
+				authorHandle: "u1",
+				authorAvatar: "https://pbs.twimg.com/profile_images/1/u1_200x200.jpg",
+				text: "1",
+			}),
+		],
+		opts,
+	);
+	expect(first[0]?.metadata?.authorAvatarEmojiId).toEqual("emoji_1");
+
+	for (const index of [2, 3]) {
+		const updateApi = tg.makeApiHandle();
+		const res = await hydrateAuthorAvatars(
+			{ api: updateApi, db: testDb.db, me: { username: "MediaViewApp" } },
+			[
+				makeTwitterPost({
+					authorHandle: `u${index}`,
+					authorAvatar: `https://pbs.twimg.com/profile_images/${index}/u${index}_200x200.jpg`,
+					text: String(index),
+				}),
+			],
+			opts,
+		);
+		expect(res[0]?.metadata?.authorAvatarEmojiId).toEqual(`emoji_${index}`);
+	}
+
+	const fourth = await hydrateAuthorAvatars(
+		{ api: stashApi, db: testDb.db, me: { username: "MediaViewApp" } },
+		[
+			makeTwitterPost({
+				authorHandle: "chelokot",
+				authorAvatar: "https://pbs.twimg.com/profile_images/4/chelokot_200x200.jpg",
+				text: "4",
+			}),
+		],
+		opts,
+	);
+	expect(fourth[0]?.metadata?.authorAvatarEmojiId).toEqual("emoji_4");
+});
+
+test("hydrateAuthorAvatars matches LRU eviction by custom_emoji_id even after Telegram rotates file_id", async () => {
+	const testDb = createAvatarTestDb();
+	const tg = createFakeTelegramStickerApi();
+	const fetcher = (async () =>
+		new Response(TINY_PNG, { status: 200 })) as unknown as typeof fetch;
+	const ctx: AvatarHydrateContext = {
+		api: tg.api,
+		db: testDb.db,
+		me: { username: "TestBot" },
+	};
+	const opts = {
+		ownerId: 999,
+		maxPacks: 1,
+		maxStickersPerPack: 2,
+		fetcher,
+		renderPng: async (bytes: Uint8Array) => bytes,
+	};
+
+	for (const index of [1, 2]) {
+		await hydrateAuthorAvatars(
+			ctx,
+			[
+				makeTwitterPost({
+					authorHandle: `u${index}`,
+					authorAvatar: `https://pbs.twimg.com/profile_images/${index}/a.jpg`,
+					text: `Post ${index}`,
+				}),
+			],
+			opts,
+		);
+	}
+
+	testDb.setLastUsedAt("pbs.twimg.com/profile_images/2/a.jpg", new Date(1_000));
+	tg.rotateFileIds("rotated");
+
+	const third = await hydrateAuthorAvatars(
+		ctx,
+		[
+			makeTwitterPost({
+				authorHandle: "u3",
+				authorAvatar: "https://pbs.twimg.com/profile_images/3/a.jpg",
+				text: "Post 3",
+			}),
+		],
+		opts,
+	);
+
+	expect(third[0]?.metadata?.authorAvatarEmojiId).toEqual("emoji_3");
+	expect(testDb.has("pbs.twimg.com/profile_images/1/a.jpg")).toEqual(true);
+	expect(testDb.has("pbs.twimg.com/profile_images/2/a.jpg")).toEqual(false);
+	expect(testDb.has("pbs.twimg.com/profile_images/3/a.jpg")).toEqual(true);
+	expect(tg.calls.at(-1)).toEqual({
+		method: "replaceStickerInSet",
+		packName: "ummr_avatars_1_by_testbot",
+		replacedFileId: "file_2_rotated",
+	});
+});
+
+test("hydrateAuthorAvatars handles duplicate file_unique_id and refuses stale getStickerSet fallback", async () => {
+	const testDb = createAvatarTestDb();
+	const tg = createFakeTelegramStickerApi();
+	const fetcher = (async () =>
+		new Response(TINY_PNG, { status: 200 })) as unknown as typeof fetch;
+	const opts = {
+		ownerId: 999,
+		fetcher,
+		renderPng: async (bytes: Uint8Array) => bytes,
+	};
+
+	const baseApi = tg.api;
+	let staleOnce = false;
+	let duplicateUniqueId = false;
+	const flakyApi: NonNullable<AvatarHydrateContext["api"]> = {
+		async getStickerSet(name) {
+			const set = await baseApi.getStickerSet(name);
+			if (duplicateUniqueId) {
+				return {
+					...set,
+					stickers: set.stickers.map((s) => ({
+						...s,
+						file_unique_id: "same_content_hash",
+					})),
+				};
+			}
+			if (staleOnce) {
+				staleOnce = false;
+				return { ...set, stickers: set.stickers.slice(0, -1) };
+			}
+			return set;
+		},
+		createNewStickerSet: baseApi.createNewStickerSet.bind(baseApi),
+		addStickerToSet: baseApi.addStickerToSet.bind(baseApi),
+		replaceStickerInSet: baseApi.replaceStickerInSet.bind(baseApi),
+	};
+
+	const ctx: AvatarHydrateContext = {
+		api: flakyApi,
+		db: testDb.db,
+		me: { username: "TestBot" },
+	};
+
+	duplicateUniqueId = true;
+	const pair = await hydrateAuthorAvatars(
+		ctx,
+		[
+			makeTwitterPost({
+				authorHandle: "a",
+				authorAvatar: "https://pbs.twimg.com/profile_images/1/same.jpg",
+				text: "a",
+				quotedPost: {
+					authorHandle: "b",
+					authorAvatar: "https://pbs.twimg.com/profile_images/2/same.jpg",
+					text: "b",
+				},
+			}),
+		],
+		opts,
+	);
+	expect(pair[0]?.metadata?.authorAvatarEmojiId).toEqual("emoji_1");
+	expect(pair[0]?.metadata?.quotedPost?.authorAvatarEmojiId).toEqual("emoji_2");
+
+	duplicateUniqueId = false;
+	staleOnce = true;
+	const stale = await hydrateAuthorAvatars(
+		ctx,
+		[
+			makeTwitterPost({
+				authorHandle: "c",
+				authorAvatar: "https://pbs.twimg.com/profile_images/3/stale.jpg",
+				text: "c",
+			}),
+		],
+		opts,
+	);
+	expect(stale[0]?.metadata?.authorAvatarEmojiId).toBeUndefined();
+	expect(testDb.has("pbs.twimg.com/profile_images/3/stale.jpg")).toEqual(false);
 });

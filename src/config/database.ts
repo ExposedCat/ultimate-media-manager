@@ -30,8 +30,8 @@ CREATE INDEX IF NOT EXISTS idx_avatar_emojis_last_used_at
 	ON avatar_emojis (last_used_at);
 CREATE INDEX IF NOT EXISTS idx_avatar_emojis_pack_last_used
 	ON avatar_emojis (pack_name, last_used_at);
-CREATE INDEX IF NOT EXISTS idx_avatar_emojis_sticker_file_id
-	ON avatar_emojis (sticker_file_id);
+CREATE INDEX IF NOT EXISTS idx_avatar_emojis_custom_emoji_id
+	ON avatar_emojis (custom_emoji_id);
 
 CREATE TABLE IF NOT EXISTS stash_sessions (
 	id TEXT PRIMARY KEY,
