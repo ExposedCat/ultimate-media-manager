@@ -265,8 +265,47 @@ function flattenChain(
 	return [result];
 }
 
+function hasParentPost(meta: PostCaptionMeta | null | undefined): boolean {
+	return Boolean(
+		meta &&
+			(meta.parentPost ||
+				hasParentPost(meta.quotedPost) ||
+				meta.comments?.some(hasParentPost)),
+	);
+}
+
+function stripParentPosts(node: PostNode): PostNode {
+	return {
+		...node,
+		parentPost: undefined,
+		quotedPost: node.quotedPost ? stripParentPosts(node.quotedPost) : undefined,
+		comments: node.comments.map(stripParentPosts),
+	};
+}
+
 function groupSelection(posts: Selected[]): Selected[] {
-	if (posts.length <= 1) return posts;
+	if (posts.length <= 1) {
+		return posts.map((post) => {
+			if (
+				!isMicroblogSource(post.data.sourceType) ||
+				!post.data.metadata ||
+				!hasParentPost(post.data.metadata)
+			) {
+				return post;
+			}
+			const packed = packNode(
+				stripParentPosts(unpackPost(post.data.metadata, post.data.media)),
+			);
+			return {
+				...post,
+				data: {
+					...post.data,
+					metadata: packed.metadata,
+					media: packed.media,
+				},
+			};
+		});
+	}
 	const entries: TreeEntry[] = posts.map((post) => {
 		const isMicroblog = isMicroblogSource(post.data.sourceType);
 		const source =
@@ -473,11 +512,7 @@ export async function sendSelection(
 				userId: account.id,
 				userName: account.name,
 			};
-			const parentMedia =
-				sourceType === "twitter" && data.metadata?.parentPost
-					? twitterMediaCount(data.metadata.parentPost)
-					: 0;
-			const first = data.media[parentMedia]?.kind;
+			const first = data.media[0]?.kind;
 			const kind = attributionMediaKind(
 				sourceType,
 				data.media.length > 1 ? "images" : (first ?? null),

@@ -740,3 +740,93 @@ test("Stash attaches client-selected DOM comments to Instagram Reels and groups 
 		deleteCachedMedia(bskyReply);
 	}
 });
+
+test("Stash omits unselected parent posts when sharing a single X reply", async () => {
+	const singleReplyUrl = "https://x.com/andrew/status/602";
+	const quotedReplyUrl = "https://x.com/quoter/status/603";
+	const originalFetch = globalThis.fetch;
+	globalThis.fetch = (async (input) => {
+		const target = String(input);
+		if (target.includes("602"))
+			return Response.json({
+				id_str: "602",
+				text: "@danrobinson Only the reply should be sent",
+				in_reply_to_status_id_str: "601",
+				user: { name: "Andrew Curran", screen_name: "AndrewCurran_" },
+				parent: {
+					id_str: "601",
+					text: "Original parent post not in feed",
+					user: { name: "Dan Robinson", screen_name: "danrobinson" },
+				},
+			});
+		throw new Error(`Unexpected fetch ${target}`);
+	}) as typeof fetch;
+
+	setCachedMedia(quotedReplyUrl, {
+		kind: "images",
+		items: [
+			{ kind: "image", fileId: "unselected-parent-img" },
+			{ kind: "image", fileId: "selected-reply-img" },
+			{ kind: "image", fileId: "embedded-quote-img" },
+		],
+		metadata: {
+			postId: "603",
+			replyToId: "601",
+			isComment: true,
+			authorName: "Quoter",
+			text: "Reply with quote",
+			mediaCount: 1,
+			parentPost: {
+				postId: "601",
+				authorName: "Hidden Parent",
+				text: "Should not appear",
+				mediaCount: 1,
+			},
+			quotedPost: {
+				postId: "604",
+				authorName: "Embedded Quote",
+				text: "Should appear",
+				mediaCount: 1,
+				parentPost: {
+					postId: "600",
+					authorName: "Nested Hidden Parent",
+					text: "Should also not appear",
+					mediaCount: 0,
+				},
+			},
+		},
+	});
+
+	const messages: InputRichMessage[] = [];
+	const ctx = context((_id, message) => {
+		messages.push(message);
+		return {};
+	});
+	try {
+		await sendSelection(ctx, user, share([{ url: singleReplyUrl }]));
+		expect(messages).toHaveLength(1);
+		const replyHtml = messages[0].html ?? "";
+		expect(replyHtml).toContain("Andrew Curran");
+		expect(replyHtml).toContain("Only the reply should be sent");
+		expect(replyHtml).toContain("this post comment");
+		expect(replyHtml).not.toContain("Dan Robinson");
+		expect(replyHtml).not.toContain("Original parent post not in feed");
+
+		await sendSelection(ctx, user, share([{ url: quotedReplyUrl }]));
+		expect(messages).toHaveLength(2);
+		const quotedHtml = messages[1].html ?? "";
+		expect(quotedHtml).toContain("Reply with quote");
+		expect(quotedHtml).toContain("Embedded Quote");
+		expect(quotedHtml).toContain("this image comment");
+		expect(quotedHtml).not.toContain("Hidden Parent");
+		expect(quotedHtml).not.toContain("Nested Hidden Parent");
+		expect(messages[1].media?.map((m) => m.media.media)).toEqual([
+			"selected-reply-img",
+			"embedded-quote-img",
+		]);
+	} finally {
+		globalThis.fetch = originalFetch;
+		deleteCachedMedia(singleReplyUrl);
+		deleteCachedMedia(quotedReplyUrl);
+	}
+});
