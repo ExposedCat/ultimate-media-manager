@@ -32,6 +32,31 @@ type MessageForwardOriginLike = {
 	};
 };
 
+type RichTextLike =
+	| string
+	| RichTextLike[]
+	| {
+			type: string;
+			url?: string;
+			text?: RichTextLike;
+	  };
+
+type RichBlockCaptionLike = {
+	text?: RichTextLike;
+	credit?: RichTextLike;
+};
+
+type RichBlockLike = {
+	type?: string;
+	text?: RichTextLike;
+	credit?: RichTextLike;
+	summary?: RichTextLike;
+	caption?: RichBlockCaptionLike | RichTextLike;
+	blocks?: RichBlockLike[];
+	items?: Array<{ blocks?: RichBlockLike[] }>;
+	cells?: Array<Array<{ text?: RichTextLike }>>;
+};
+
 export type MessageLike = {
 	text?: string;
 	caption?: string;
@@ -41,6 +66,9 @@ export type MessageLike = {
 	forward_origin?: MessageForwardOriginLike;
 	entities?: MessageEntityLike[];
 	caption_entities?: MessageEntityLike[];
+	rich_message?: {
+		blocks?: RichBlockLike[];
+	};
 	reply_to_message?: MessageLike | null;
 };
 
@@ -62,6 +90,64 @@ export function extractMessageText(message?: MessageLike | null) {
 	return text.length > 0 ? text : null;
 }
 
+function collectRichTextUrls(
+	node: RichTextLike | undefined,
+	urls: string[],
+): void {
+	if (!node || typeof node === "string") return;
+	if (Array.isArray(node)) {
+		for (const item of node) {
+			collectRichTextUrls(item, urls);
+		}
+		return;
+	}
+	if (node.type === "url" && typeof node.url === "string") {
+		urls.push(node.url);
+	}
+	if (node.text !== undefined) {
+		collectRichTextUrls(node.text, urls);
+	}
+}
+
+function collectRichBlockUrls(block: RichBlockLike, urls: string[]): void {
+	collectRichTextUrls(block.credit, urls);
+	collectRichTextUrls(block.text, urls);
+	collectRichTextUrls(block.summary, urls);
+	if (block.caption) {
+		if (
+			typeof block.caption === "object" &&
+			!Array.isArray(block.caption) &&
+			!("type" in block.caption)
+		) {
+			collectRichTextUrls(block.caption.credit, urls);
+			collectRichTextUrls(block.caption.text, urls);
+		} else {
+			collectRichTextUrls(block.caption, urls);
+		}
+	}
+	if (block.blocks) {
+		for (const child of block.blocks) {
+			collectRichBlockUrls(child, urls);
+		}
+	}
+	if (block.items) {
+		for (const item of block.items) {
+			if (item.blocks) {
+				for (const child of item.blocks) {
+					collectRichBlockUrls(child, urls);
+				}
+			}
+		}
+	}
+	if (block.cells) {
+		for (const row of block.cells) {
+			for (const cell of row) {
+				collectRichTextUrls(cell.text, urls);
+			}
+		}
+	}
+}
+
 export function extractUrlsFromMessage(message?: MessageLike | null) {
 	const entities = getMessageEntities(message);
 	const urls: string[] = [];
@@ -75,6 +161,13 @@ export function extractUrlsFromMessage(message?: MessageLike | null) {
 			urls.push(extractEntityText(message, entity));
 		} else if (entity.type === "text_link" && entity.url) {
 			urls.push(entity.url);
+		}
+	}
+
+	const richBlocks = message.rich_message?.blocks;
+	if (richBlocks?.length) {
+		for (let i = richBlocks.length - 1; i >= 0; i--) {
+			collectRichBlockUrls(richBlocks[i], urls);
 		}
 	}
 
@@ -235,7 +328,7 @@ export function isBotMentioned(
 	});
 }
 
-export function suffixAfterBotMention(
+export function optionsWithoutBotMention(
 	message: MessageLike | null | undefined,
 	botUsername: string | null | undefined,
 ): string | null {
@@ -248,7 +341,14 @@ export function suffixAfterBotMention(
 			extractEntityText(message, candidate).replace(/^@/, "").toLowerCase() ===
 				normalizedBotUsername,
 	);
-	return entity ? text.slice(entity.offset + entity.length) : null;
+	if (!entity) return null;
+	const remainder = [
+		text.slice(0, entity.offset).trim(),
+		text.slice(entity.offset + entity.length).trim(),
+	]
+		.filter(Boolean)
+		.join(" ");
+	return remainder ? ` ${remainder}` : null;
 }
 
 function urlSuffixContext(

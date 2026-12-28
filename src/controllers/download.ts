@@ -4,6 +4,7 @@ import {
 	type MessageLike,
 	extractMessageText,
 	extractUrlsFromMessage,
+	findFirstMatchedUrlSource,
 } from "../services/context-message.ts";
 import { matchDownloadCommandInput } from "../services/sources.ts";
 import { downloadMatchedUrl } from "../services/url-download.ts";
@@ -16,6 +17,16 @@ function getCommandUrlSource(ctx: CustomContext): {
 } | null {
 	const directMatch =
 		typeof ctx.match === "string" ? ctx.match.trim() : ctx.match?.[0]?.trim();
+	const directMatched = findFirstMatchedUrlSource(
+		[ctx.message],
+		matchDownloadCommandInput,
+	);
+	if (directMatched) {
+		return {
+			url: directMatched.url,
+			sourceMessage: directMatched.sourceMessage,
+		};
+	}
 	if (directMatch) {
 		const directUrl = directMatch.split(/\s+/)[0];
 		if (
@@ -28,7 +39,12 @@ function getCommandUrlSource(ctx: CustomContext): {
 	}
 
 	const repliedMessage = ctx.message?.reply_to_message;
+	const repliedMatched = findFirstMatchedUrlSource(
+		[repliedMessage],
+		matchDownloadCommandInput,
+	);
 	const repliedUrl =
+		repliedMatched?.url ??
 		extractUrlsFromMessage(repliedMessage)[0] ??
 		extractMessageText(repliedMessage);
 

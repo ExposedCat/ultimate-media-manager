@@ -4,7 +4,7 @@ import {
 	extractMessageText,
 	findFirstMatchedUrlSource,
 	isBotMentioned,
-	suffixAfterBotMention,
+	optionsWithoutBotMention,
 } from "../services/context-message.ts";
 import { matchDownloadCommandInput } from "../services/sources.ts";
 import { downloadMatchedUrl } from "../services/url-download.ts";
@@ -23,7 +23,8 @@ function getLogContext(ctx: CustomContext) {
 function isGuestReplyToBotMessage(ctx: CustomContext) {
 	return (
 		Boolean(ctx.guestMessage) &&
-		ctx.msg?.reply_to_message?.from?.id === ctx.me.id
+		ctx.msg?.reply_to_message?.from?.id === ctx.me.id &&
+		!isBotMentioned(ctx.msg, ctx.me.username)
 	);
 }
 
@@ -90,12 +91,14 @@ contextMessageController
 				url: urlSource.url,
 			});
 
+			const guestText = ctx.guestMessage ? extractMessageText(ctx.msg) : null;
 			const optionsSuffix =
 				urlSource.sourceMessage !== ctx.msg
-					? (suffixAfterBotMention(ctx.msg, ctx.me.username) ??
-						(ctx.guestMessage
-							? ` ${extractMessageText(ctx.msg) ?? ""}`
-							: null))
+					? isBotMentioned(ctx.msg, ctx.me.username)
+						? optionsWithoutBotMention(ctx.msg, ctx.me.username)
+						: guestText
+							? ` ${guestText}`
+							: null
 					: undefined;
 
 			const sent = await downloadMatchedUrl(

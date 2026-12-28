@@ -3,9 +3,11 @@ import { expect, test } from "bun:test";
 import {
 	type MessageLike,
 	commentsAfterUrl,
+	extractUrlsFromMessage,
 	findFirstMatchedUrlSource,
 	isStandaloneUrlMessage,
 	linkOptionsAfterUrl,
+	optionsWithoutBotMention,
 	shouldIgnoreForwardedMessage,
 } from "../src/services/context-message.ts";
 import { matchDownloadCommandInput } from "../src/services/sources.ts";
@@ -230,6 +232,92 @@ test("linkOptionsAfterUrl parses comments and language flags in either order wit
 	expect(
 		linkOptionsAfterUrl({ text: `${url} ru` }, url, "twitter", " original"),
 	).toEqual({ comments: 0, languages: [] });
+});
+
+test("optionsWithoutBotMention extracts reply params before, after, or around a bot mention", () => {
+	const makeMention = (text: string, username = "@MediaViewApp"): MessageLike => ({
+		text,
+		entities: [
+			{
+				type: "mention",
+				offset: text.indexOf(username),
+				length: username.length,
+			},
+		],
+	});
+	expect(
+		optionsWithoutBotMention(makeMention("@MediaViewApp original"), "MediaViewApp"),
+	).toEqual(" original");
+	expect(
+		optionsWithoutBotMention(makeMention("original @MediaViewApp"), "MediaViewApp"),
+	).toEqual(" original");
+	expect(
+		optionsWithoutBotMention(makeMention("5 en @MediaViewApp"), "MediaViewApp"),
+	).toEqual(" 5 en");
+	expect(
+		optionsWithoutBotMention(makeMention("5 @MediaViewApp en"), "MediaViewApp"),
+	).toEqual(" 5 en");
+	expect(
+		optionsWithoutBotMention(makeMention("@MediaViewApp"), "MediaViewApp"),
+	).toEqual(null);
+});
+
+test("extractUrlsFromMessage reads rich_message blocks prioritizing sender credit over body links", () => {
+	const postUrl = "https://x.com/outer/status/200";
+	const quotedUrl = "https://x.com/inner/status/100";
+	const botRichMessage: MessageLike = {
+		rich_message: {
+			blocks: [
+				{
+					type: "paragraph",
+					text: [
+						{ type: "url", url: "https://x.com/outer", text: "Outer" },
+						"\nLook at ",
+						{ type: "url", url: quotedUrl, text: quotedUrl },
+					],
+				},
+				{ type: "divider" },
+				{
+					type: "paragraph",
+					text: [
+						{ type: "url", url: "tg://user?id=42", text: "Alice" },
+						" shared ",
+						{ type: "url", url: postUrl, text: "this post" },
+					],
+				},
+			],
+		},
+	};
+	expect(extractUrlsFromMessage(botRichMessage)).toEqual([
+		"tg://user?id=42",
+		postUrl,
+		"https://x.com/outer",
+		quotedUrl,
+	]);
+	expect(
+		findFirstMatchedUrlSource([botRichMessage], matchDownloadCommandInput)?.url,
+	).toEqual(postUrl);
+
+	const igUrl = "https://www.instagram.com/reel/abc/";
+	const quoteCreditRichMessage: MessageLike = {
+		rich_message: {
+			blocks: [
+				{
+					type: "expandable_blockquote",
+					text: [{ type: "url", url: quotedUrl, text: quotedUrl }],
+					credit: [
+						{ type: "url", url: "tg://user?id=42", text: "Alice" },
+						" shared ",
+						{ type: "url", url: igUrl, text: "this video" },
+					],
+				},
+			],
+		},
+	};
+	expect(
+		findFirstMatchedUrlSource([quoteCreditRichMessage], matchDownloadCommandInput)
+			?.url,
+	).toEqual(igUrl);
 });
 
 test("commentsAfterUrl handles punctuation, captions, text links, and invalid suffixes", () => {

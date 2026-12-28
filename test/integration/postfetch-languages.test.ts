@@ -330,8 +330,17 @@ test("original flag bypasses cached translation and cleans up standalone link me
 								reply_to_message: undefined,
 								text: replyTo.text,
 								entities: [
+									...(replyTo.text.includes("https://example.com")
+										? [
+												{
+													type: "url" as const,
+													offset: replyTo.text.indexOf("https://example.com"),
+													length: "https://example.com".length,
+												},
+											]
+										: []),
 									{
-										type: "url",
+										type: "url" as const,
 										offset: replyTo.text.indexOf(replyTo.url),
 										length: replyTo.url.length,
 									},
@@ -387,6 +396,190 @@ test("original flag bypasses cached translation and cleans up standalone link me
 		});
 		expect(cachedTranslated.html).toContain("Hello");
 		expect(fetches).toEqual(fetchesAfterOriginal);
+
+		const mentionAtEnd = await runMessage(`original @${botInfo.username}`, {
+			text: `See https://example.com and ${url}`,
+			url,
+		});
+		expect(mentionAtEnd.html).toContain("Привет");
+		expect(fetches).toEqual(fetchesAfterOriginal);
+
+		const multiUrlDownloadReply = await runMessage("/download original", {
+			text: `See https://example.com and ${url}`,
+			url,
+		});
+		expect(multiUrlDownloadReply.html).toContain("Привет");
+		expect(fetches).toEqual(fetchesAfterOriginal);
+	} finally {
+		globalThis.fetch = originalFetch;
+		deleteCachedMedia(url);
+	}
+});
+
+test("/download and @mention replies work on the bot's own rich_message with params in either order", async () => {
+	const originalFetch = globalThis.fetch;
+	const id = "1234567893";
+	const url = `https://x.com/i/status/${id}`;
+	const bot = new Bot<CustomContext>("test");
+	setupControllers(bot);
+
+	globalThis.fetch = ((input) => {
+		const target = String(input);
+		if (target.includes("syndication")) {
+			return Promise.resolve(
+				Response.json({ id_str: id, lang: "ru", text: "Привет" }),
+			);
+		}
+		if (target.includes("/2/conversation/")) {
+			return Promise.resolve(
+				Response.json({
+					code: 200,
+					replies: [
+						{
+							id: "555",
+							lang: "ru",
+							text: "Ответ",
+							author: { screen_name: "reader" },
+							replying_to: { status: id },
+						},
+					],
+				}),
+			);
+		}
+		const parts = target.split("/");
+		const language = parts.at(-1) ?? "";
+		const tweetId = parts.at(-2) ?? id;
+		return Promise.resolve(
+			Response.json({
+				code: 200,
+				tweet: {
+					id: tweetId,
+					lang: "ru",
+					translation:
+						language === "en"
+							? {
+									text: tweetId === "555" ? "Translated reply" : "Hello",
+									target_lang: "en",
+									source_lang: "ru",
+								}
+							: null,
+				},
+			}),
+		);
+	}) as typeof fetch;
+
+	try {
+		for (const [text, expectedText, expectedComment] of [
+			["/download original", "Привет", undefined],
+			["/download 2 original", "Привет", "Ответ"],
+			["/download original 2", "Привет", "Ответ"],
+			[`@${botInfo.username} original`, "Привет", undefined],
+			[`original @${botInfo.username}`, "Привет", undefined],
+			[`@${botInfo.username} 2 en`, "Hello", "Translated reply"],
+			[`en 2 @${botInfo.username}`, "Hello", "Translated reply"],
+		] as const) {
+			deleteCachedMedia(url);
+			const sentHtml: string[] = [];
+			const api = new Api("test", {
+				fetch: async (input: URL | string, init?: RequestInit) => {
+					const method = String(input).split("/").pop() ?? "";
+					if (method === "sendRichMessage" && typeof init?.body === "string") {
+						const parsed = JSON.parse(init.body) as {
+							rich_message?: { html?: string };
+						};
+						sentHtml.push(parsed.rich_message?.html ?? "");
+					}
+					return Response.json({ ok: true, result: true });
+				},
+			});
+
+			const entities: Array<
+				| { type: "bot_command"; offset: number; length: number }
+				| { type: "mention"; offset: number; length: number }
+			> = [];
+			if (text.startsWith("/download")) {
+				entities.push({
+					type: "bot_command",
+					offset: 0,
+					length: "/download".length,
+				});
+			}
+			const mention = `@${botInfo.username}`;
+			const mentionIndex = text.indexOf(mention);
+			if (mentionIndex >= 0) {
+				entities.push({
+					type: "mention",
+					offset: mentionIndex,
+					length: mention.length,
+				});
+			}
+
+			const ctx = new Context(
+				{
+					update_id: 1,
+					message: {
+						message_id: 3,
+						date: 0,
+						chat: { id: -42, type: "group", title: "Group" },
+						from: { id: 77, is_bot: false, first_name: "Bob" },
+						text,
+						entities,
+						reply_to_message: {
+							message_id: 2,
+							date: 0,
+							chat: { id: -42, type: "group", title: "Group" },
+							from: botInfo,
+							reply_to_message: undefined,
+							rich_message: {
+								blocks: [
+									{
+										type: "paragraph",
+										text: [
+											"Quoted ",
+											{
+												type: "url",
+												url: "https://x.com/other/status/999",
+												text: "other",
+											},
+										],
+									},
+									{ type: "divider" },
+									{
+										type: "paragraph",
+										text: [
+											{ type: "url", url: "tg://user?id=42", text: "Alice" },
+											" shared ",
+											{ type: "url", url, text: "this post" },
+										],
+									},
+								],
+							},
+						},
+					},
+				},
+				api,
+				botInfo,
+			) as CustomContext;
+			Object.assign(ctx, {
+				i18n: {
+					t: (key: string, values?: Record<string, unknown>) =>
+						key === "viewOn" ? `${values?.userName} shared ${values?.kind}` : key,
+				},
+				telemetry: { event() {} },
+				objects: {
+					chat: {
+						settings: { ...DEFAULT_SETTINGS, languages: ["en"] },
+					},
+				},
+			});
+			await bot.middleware()(ctx, () => Promise.resolve());
+			expect(sentHtml).toHaveLength(1);
+			expect(sentHtml[0]).toContain(expectedText);
+			expect(sentHtml[0]).toContain("Bob shared");
+			if (expectedComment) {
+				expect(sentHtml[0]).toContain(expectedComment);
+			}
+		}
 	} finally {
 		globalThis.fetch = originalFetch;
 		deleteCachedMedia(url);

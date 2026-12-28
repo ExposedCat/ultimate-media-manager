@@ -368,8 +368,9 @@ function getCaptionAuthor(
 ): CaptionAuthor | null {
 	const sourceUser = (sourceMessage as MessageWithAuthor | null | undefined)
 		?.from;
+	const botId = (ctx as { me?: { id?: number } }).me?.id;
 
-	if (sourceUser) {
+	if (sourceUser && sourceUser.id !== botId) {
 		return {
 			userId: sourceUser.id,
 			userName: [sourceUser.first_name, sourceUser.last_name]
@@ -517,7 +518,7 @@ export async function downloadMatchedUrl(
 			type === "youtubeVideo"
 				? youtubeClip(
 						url,
-						optionsSuffix ?? suffixAfterUrl(sourceMessage, inputUrl),
+						optionsSuffix || suffixAfterUrl(sourceMessage, inputUrl),
 						getResponseSettings(ctx).youtubeClip,
 					)
 				: null;
