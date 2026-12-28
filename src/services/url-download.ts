@@ -5,7 +5,7 @@ import { hydrateAuthorAvatars } from "./avatar-emoji.ts";
 import { cacheDownloadedMedia, responseCacheQuery } from "./cache-media.ts";
 import {
 	type MessageLike,
-	commentsAfterUrl,
+	linkOptionsAfterUrl,
 	suffixAfterUrl,
 } from "./context-message.ts";
 import {
@@ -21,8 +21,10 @@ import {
 	getFailureCode,
 	isCachedMediaInvalid,
 } from "./failure.ts";
+import { responseLanguages } from "./languages.ts";
 import {
 	type CachedMedia,
+	type MediaCacheQuery,
 	deleteCachedMedia,
 	getCachedMedia,
 	getCachedMediaFromRichMessage,
@@ -45,7 +47,6 @@ import {
 	type SourceType,
 	matchInput,
 	normalizeInputUrl,
-	supportsComments,
 } from "./sources.ts";
 import { youtubeClip } from "./youtube-clip.ts";
 
@@ -295,6 +296,7 @@ async function answerGuestQueryWithCachedMedia(
 	captionEnabled: boolean,
 	sourceType: SourceType,
 	url: string,
+	cacheQuery: MediaCacheQuery,
 ) {
 	try {
 		const sentResult = await answerGuestRichMessageWithFallback(
@@ -319,7 +321,7 @@ async function answerGuestQueryWithCachedMedia(
 		return true;
 	} catch (error) {
 		if (!isCachedMediaInvalid(error)) throw error;
-		deleteCachedMedia(url, responseCacheQuery(ctx));
+		deleteCachedMedia(url, cacheQuery);
 		console.warn(
 			"[GuestQuery] Cached media answer failed; removed cache entry",
 			{
@@ -338,9 +340,10 @@ async function buildGuestQueryData(
 	ctx: DownloadContext,
 	result: DownloadResponse,
 	url: string,
+	languages: string[],
 ): Promise<RichMessageData<string>> {
 	const cachedMedia = result.media
-		? await cacheDownloadedMedia(ctx, result.media, url)
+		? await cacheDownloadedMedia(ctx, result.media, url, languages)
 		: null;
 	if (cachedMedia) {
 		return buildResultRichData(result, cachedMediaItems(cachedMedia));
@@ -392,10 +395,11 @@ async function answerGuestQuery(
 	result: DownloadResponse,
 	sourceType: string,
 	url: string,
+	languages: string[],
 ) {
 	let data: RichMessageData<string>;
 	try {
-		data = await buildGuestQueryData(ctx, result, url);
+		data = await buildGuestQueryData(ctx, result, url, languages);
 	} catch (error) {
 		console.error("[GuestQuery] Failed to build guest query result", {
 			userId: ctx.from?.id,
@@ -455,6 +459,7 @@ export async function downloadMatchedUrl(
 	inputUrl: string,
 	matcherOrResult: InputMatcherOrResult = matchInput,
 	sourceMessage: MessageLike | null | undefined = ctx.msg,
+	optionsSuffix?: string | null,
 ) {
 	const url = normalizeInputUrl(inputUrl);
 	const captionAuthor = getCaptionAuthor(ctx, sourceMessage);
@@ -512,24 +517,26 @@ export async function downloadMatchedUrl(
 			type === "youtubeVideo"
 				? youtubeClip(
 						url,
-						suffixAfterUrl(sourceMessage, inputUrl),
+						optionsSuffix ?? suffixAfterUrl(sourceMessage, inputUrl),
 						getResponseSettings(ctx).youtubeClip,
 					)
 				: null;
-		const comments =
-			!clip && supportsComments(type)
-				? commentsAfterUrl(sourceMessage, inputUrl)
-				: 0;
+		const linkOptions = clip
+			? { comments: 0 }
+			: linkOptionsAfterUrl(sourceMessage, inputUrl, type, optionsSuffix);
+		const comments = linkOptions.comments;
+		const languages = linkOptions.languages ?? responseLanguages(ctx);
 		const cacheable = comments === 0 && !clip;
 		const responseData = {
 			comments,
+			languages,
 			...(clip && { clip }),
 			sourceType: type,
 			userId: captionAuthor.userId,
 			userName: captionAuthor.userName,
 			url,
 		};
-		const cacheQuery = responseCacheQuery(ctx);
+		const cacheQuery = responseCacheQuery(ctx, languages);
 		const cachedMedia = cacheable ? getCachedMedia(url, cacheQuery) : null;
 		if (cachedMedia) {
 			const attributionKind = responseMediaKind(type, cachedMedia);
@@ -565,6 +572,7 @@ export async function downloadMatchedUrl(
 					cachedCaptionEnabled,
 					type,
 					url,
+					cacheQuery,
 				);
 				if (sent) {
 					return finish(true);
@@ -627,7 +635,9 @@ export async function downloadMatchedUrl(
 					);
 					return finish(false);
 				}
-				return finish(await answerGuestQuery(ctx, result, type, url));
+				return finish(
+					await answerGuestQuery(ctx, result, type, url, languages),
+				);
 			}
 
 			if (!result.media) {

@@ -15,10 +15,11 @@ import { responseSlideshowDelay } from "./slideshow.ts";
 
 export function responseCacheQuery(
 	ctx: Pick<DownloadContext, "chat" | "guestMessage" | "objects">,
+	languages: string[] = responseLanguages(ctx),
 ): MediaCacheQuery {
 	return {
 		slideshowDelay: responseSlideshowDelay(ctx),
-		languages: responseLanguages(ctx),
+		languages,
 	};
 }
 
@@ -26,10 +27,14 @@ export async function cacheDownloadedMedia(
 	ctx: Pick<DownloadContext, "api" | "chat" | "guestMessage" | "objects">,
 	media: DownloadedMedia,
 	sourceUrl?: string,
+	languages?: string[],
 ): Promise<CachedMedia | null> {
 	const cacheUrl = media.metadata?.comments?.length ? undefined : sourceUrl;
 	if (cacheUrl) {
-		const cachedMedia = getCachedMedia(cacheUrl, responseCacheQuery(ctx));
+		const cachedMedia = getCachedMedia(
+			cacheUrl,
+			responseCacheQuery(ctx, languages),
+		);
 		if (cachedMedia) {
 			return cachedMedia;
 		}

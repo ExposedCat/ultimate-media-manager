@@ -29,6 +29,7 @@ export type DownloadResponse = {
 
 type DownloadResponseData = {
 	comments?: number;
+	languages?: string[];
 	clip?: MediaClip;
 	sourceType: SourceType;
 	userId: number;
@@ -181,7 +182,7 @@ export async function buildDownloadResponse(
 		{
 			slideshowDelay: responseSlideshowDelay(ctx),
 			comments: data.comments,
-			languages: responseLanguages(ctx),
+			languages: data.languages ?? responseLanguages(ctx),
 			clip: data.clip,
 		},
 	);

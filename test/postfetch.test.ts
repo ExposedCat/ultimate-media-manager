@@ -309,4 +309,36 @@ test("buildCacheScope only includes settings that affect the resolved media", ()
 			languages: ["ru", "en"],
 		}),
 	).toEqual({ languages: ["ru", "en"] });
+
+	const originalX: PostfetchResult = {
+		...base,
+		platform: "twitter",
+		items: [],
+		metadata: {
+			text: "日本語の投稿",
+			extra: { lang: "ja" },
+		},
+	};
+	expect(
+		buildCacheScope(originalX, {
+			slideshowDelay: 3,
+			languages: [],
+		}),
+	).toEqual({ untranslatedLanguages: ["ja"] });
+
+	const undOriginalX: PostfetchResult = {
+		...base,
+		platform: "twitter",
+		items: [],
+		metadata: {
+			text: "Unknown lang text",
+			extra: { lang: "und" },
+		},
+	};
+	expect(
+		buildCacheScope(undOriginalX, {
+			slideshowDelay: 3,
+			languages: [],
+		}),
+	).toEqual({ languages: [] });
 });

@@ -5,6 +5,7 @@ import {
 	commentsAfterUrl,
 	findFirstMatchedUrlSource,
 	isStandaloneUrlMessage,
+	linkOptionsAfterUrl,
 	shouldIgnoreForwardedMessage,
 } from "../src/services/context-message.ts";
 import { matchDownloadCommandInput } from "../src/services/sources.ts";
@@ -61,6 +62,174 @@ test("standalone links allow comment counts on supported sources and reject othe
 	const instagram = "https://www.instagram.com/p/abc/";
 	expect(isStandaloneUrlMessage({ text: instagram }, instagram)).toEqual(true);
 	expect(isStandaloneUrlMessage({ text: `${instagram} 5` }, instagram)).toEqual(false);
+	expect(isStandaloneUrlMessage({ text: `${instagram} en` }, instagram)).toEqual(false);
+	expect(isStandaloneUrlMessage({ text: `${instagram} original` }, instagram)).toEqual(false);
+
+	for (const suffix of [
+		" en",
+		" EN",
+		" zh-cn",
+		" pt-BR",
+		" original",
+		" ORIGINAL",
+		" 5 en",
+		" en 5",
+		" 5 original",
+		" original 5",
+		" 0 en",
+		" en 0",
+		" 5 en \n",
+	]) {
+		expect(isStandaloneUrlMessage(textMessage(url + suffix, [url]), url)).toEqual(true);
+		expect(isStandaloneUrlMessage({ caption: url + suffix }, url)).toEqual(true);
+	}
+
+	for (const suffix of [
+		" en ru",
+		" original en",
+		" en original",
+		" lol",
+		" ok",
+		" no way",
+		" 5 en 2",
+		" en 5 10",
+		" en https://x.com/other/status/456",
+		"\nen",
+	]) {
+		expect(isStandaloneUrlMessage(textMessage(url + suffix, [url]), url)).toEqual(false);
+	}
+
+	const reddit = "https://www.reddit.com/r/pics/comments/abc/title/";
+	for (const suffix of [" en", " original", " 5 en", " en 5"]) {
+		expect(isStandaloneUrlMessage({ text: reddit + suffix }, reddit)).toEqual(false);
+	}
+});
+
+test("linkOptionsAfterUrl parses comments and language flags in either order without prose false positives", () => {
+	const url = "https://x.com/example/status/123?s=20";
+	const other = "https://x.com/other/status/456";
+
+	expect(linkOptionsAfterUrl({ text: `${url} en` }, url)).toEqual({
+		comments: 0,
+		languages: ["en"],
+	});
+	expect(linkOptionsAfterUrl({ text: `${url} PT-BR` }, url)).toEqual({
+		comments: 0,
+		languages: ["pt-br"],
+	});
+	expect(linkOptionsAfterUrl({ text: `${url} original` }, url)).toEqual({
+		comments: 0,
+		languages: [],
+	});
+	expect(linkOptionsAfterUrl({ text: `${url} 5 en` }, url)).toEqual({
+		comments: 5,
+		languages: ["en"],
+	});
+	expect(linkOptionsAfterUrl({ text: `${url} en 5` }, url)).toEqual({
+		comments: 5,
+		languages: ["en"],
+	});
+	expect(linkOptionsAfterUrl({ text: `${url} 5 original` }, url)).toEqual({
+		comments: 5,
+		languages: [],
+	});
+	expect(linkOptionsAfterUrl({ text: `${url} original 5` }, url)).toEqual({
+		comments: 5,
+		languages: [],
+	});
+	expect(linkOptionsAfterUrl({ text: `${url} 0 en` }, url)).toEqual({
+		comments: 0,
+		languages: ["en"],
+	});
+	expect(linkOptionsAfterUrl({ text: `${url} en 0` }, url)).toEqual({
+		comments: 0,
+		languages: ["en"],
+	});
+	expect(linkOptionsAfterUrl({ text: `Check this: ${url} 5 en` }, url)).toEqual({
+		comments: 5,
+		languages: ["en"],
+	});
+	expect(linkOptionsAfterUrl({ text: `(${url} original)` }, url)).toEqual({
+		comments: 0,
+		languages: [],
+	});
+	expect(
+		linkOptionsAfterUrl(
+			{
+				text: "click 3 ru",
+				entities: [{ type: "text_link", offset: 0, length: 5, url }],
+			},
+			url,
+		),
+	).toEqual({ comments: 3, languages: ["ru"] });
+
+	const multiLine = textMessage(`${url} 5 en\n${other} original`, [url, other]);
+	expect(linkOptionsAfterUrl(multiLine, url)).toEqual({
+		comments: 5,
+		languages: ["en"],
+	});
+	expect(linkOptionsAfterUrl(multiLine, other)).toEqual({
+		comments: 0,
+		languages: [],
+	});
+
+	const sameLine = textMessage(`${url} en 5 ${other} original 2`, [url, other]);
+	expect(linkOptionsAfterUrl(sameLine, url)).toEqual({
+		comments: 5,
+		languages: ["en"],
+	});
+	expect(linkOptionsAfterUrl(sameLine, other)).toEqual({
+		comments: 2,
+		languages: [],
+	});
+
+	for (const suffix of [
+		" no way",
+		" is this real",
+		" it is",
+		" original post was better",
+		" no, wait",
+		" lol",
+		" ok",
+		" wtf",
+		" en ru",
+		" original en",
+		" en original",
+		" is 5 too many",
+		" en 5 10",
+		"\nen",
+	]) {
+		expect(linkOptionsAfterUrl({ text: url + suffix }, url)).toEqual({
+			comments: 0,
+		});
+	}
+
+	expect(linkOptionsAfterUrl({ text: `${url} 5 is too many` }, url)).toEqual({
+		comments: 5,
+	});
+
+	const reddit = "https://www.reddit.com/r/pics/comments/abc/title/";
+	expect(linkOptionsAfterUrl({ text: `${reddit} 5 en` }, reddit)).toEqual({
+		comments: 5,
+	});
+	expect(linkOptionsAfterUrl({ text: `${reddit} en 5` }, reddit)).toEqual({
+		comments: 0,
+	});
+
+	const instagram = "https://www.instagram.com/p/abc/";
+	expect(linkOptionsAfterUrl({ text: `${instagram} en` }, instagram)).toEqual({
+		comments: 0,
+	});
+
+	expect(
+		linkOptionsAfterUrl({ text: `${url} 5` }, url, "twitter", " en"),
+	).toEqual({ comments: 5, languages: ["en"] });
+	expect(
+		linkOptionsAfterUrl({ text: `${url} 5` }, url, "twitter", " 0 original"),
+	).toEqual({ comments: 0, languages: [] });
+	expect(
+		linkOptionsAfterUrl({ text: `${url} ru` }, url, "twitter", " original"),
+	).toEqual({ comments: 0, languages: [] });
 });
 
 test("commentsAfterUrl handles punctuation, captions, text links, and invalid suffixes", () => {

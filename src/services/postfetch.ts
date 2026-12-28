@@ -85,7 +85,7 @@ export function resolvePostfetch(
 		...(fetcher && { fetch: fetcher }),
 		tryMaxBytes: POSTFETCH_MAX_BYTES,
 		comments: options.comments,
-		languages: options.languages,
+		languages: options.languages?.length ? options.languages : undefined,
 		clip: options.clip,
 	});
 }
@@ -211,9 +211,10 @@ function twitterLanguageScope(
 	meta: TwitterMetadata | undefined,
 	languages: string[] | undefined,
 ): Pick<MediaCacheScope, "languages" | "untranslatedLanguages"> {
-	if (!meta || !languages?.length) {
+	if (!meta) {
 		return {};
 	}
+	const requested = languages ?? [];
 	const sourceLanguages = new Set<string>();
 	const stack: TwitterMetadata[] = [meta];
 	while (stack.length > 0) {
@@ -227,11 +228,11 @@ function twitterLanguageScope(
 		}
 		if (!current.text?.trim()) continue;
 		if (current.extra?.translatedLang) {
-			return { languages };
+			return { languages: requested };
 		}
 		const lang = current.extra?.lang?.toLowerCase();
 		if (!lang || lang === "und") {
-			return { languages };
+			return { languages: requested };
 		}
 		sourceLanguages.add(lang);
 	}

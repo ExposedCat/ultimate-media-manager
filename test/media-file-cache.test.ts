@@ -73,8 +73,56 @@ test("untranslated Twitter media matches any language list allowing its source l
 		expect(
 			getCachedMedia(url, { slideshowDelay: 1, languages: ["ru"] }),
 		).toEqual(null);
+		expect(
+			getCachedMedia(url, { slideshowDelay: 1, languages: [] }),
+		).toEqual({ kind: "video", fileId: "x-video" });
 	} finally {
 		deleteCachedMedia(url);
+	}
+});
+
+test("original language queries avoid translated entries and isolate undetermined originals", () => {
+	const translatedUrl = "https://x.com/i/status/translated-vs-original";
+	const undUrl = "https://x.com/i/status/und-original";
+	try {
+		setCachedMedia(
+			translatedUrl,
+			{ kind: "image", fileId: "translated-en" },
+			{ languages: ["en"] },
+		);
+		expect(
+			getCachedMedia(translatedUrl, { slideshowDelay: 1, languages: [] }),
+		).toEqual(null);
+
+		setCachedMedia(
+			translatedUrl,
+			{ kind: "image", fileId: "original-ja" },
+			{ untranslatedLanguages: ["ja"] },
+		);
+		expect(
+			getCachedMedia(translatedUrl, { slideshowDelay: 1, languages: [] }),
+		).toEqual({ kind: "image", fileId: "original-ja" });
+		expect(
+			getCachedMedia(translatedUrl, { slideshowDelay: 1, languages: ["ja"] }),
+		).toEqual({ kind: "image", fileId: "original-ja" });
+		expect(
+			getCachedMedia(translatedUrl, { slideshowDelay: 1, languages: ["en"] }),
+		).toEqual({ kind: "image", fileId: "translated-en" });
+
+		setCachedMedia(
+			undUrl,
+			{ kind: "image", fileId: "und-orig" },
+			{ languages: [] },
+		);
+		expect(getCachedMedia(undUrl, { slideshowDelay: 1, languages: [] })).toEqual(
+			{ kind: "image", fileId: "und-orig" },
+		);
+		expect(
+			getCachedMedia(undUrl, { slideshowDelay: 1, languages: ["en"] }),
+		).toEqual(null);
+	} finally {
+		deleteCachedMedia(translatedUrl);
+		deleteCachedMedia(undUrl);
 	}
 });
 

@@ -18,7 +18,7 @@ function inFlightKey(url: string, options: MediaDownloadOptions): string {
 	return JSON.stringify([
 		normalizeMediaCacheUrl(url),
 		options.slideshowDelay ?? null,
-		options.languages ?? null,
+		options.languages?.length ? options.languages : null,
 		options.comments ?? 0,
 		options.clip ?? null,
 	]);

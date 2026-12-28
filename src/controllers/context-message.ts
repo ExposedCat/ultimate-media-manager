@@ -1,8 +1,10 @@
 import { Composer } from "grammy";
 
 import {
+	extractMessageText,
 	findFirstMatchedUrlSource,
 	isBotMentioned,
+	suffixAfterBotMention,
 } from "../services/context-message.ts";
 import { matchDownloadCommandInput } from "../services/sources.ts";
 import { downloadMatchedUrl } from "../services/url-download.ts";
@@ -88,11 +90,20 @@ contextMessageController
 				url: urlSource.url,
 			});
 
+			const optionsSuffix =
+				urlSource.sourceMessage !== ctx.msg
+					? (suffixAfterBotMention(ctx.msg, ctx.me.username) ??
+						(ctx.guestMessage
+							? ` ${extractMessageText(ctx.msg) ?? ""}`
+							: null))
+					: undefined;
+
 			const sent = await downloadMatchedUrl(
 				ctx,
 				urlSource.url,
 				urlSource.matchResult,
 				urlSource.sourceMessage,
+				optionsSuffix,
 			);
 			if (!sent) {
 				console.info("[MentionDownload] Matched flow did not send a response", {

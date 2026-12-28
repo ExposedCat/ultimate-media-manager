@@ -154,6 +154,7 @@ function matchesScope(
 	}
 	if (
 		scope.untranslatedLanguages !== undefined &&
+		query.languages.length > 0 &&
 		!scope.untranslatedLanguages.every((source) =>
 			languageAllowed(query.languages, source),
 		)

@@ -1,6 +1,7 @@
 import { Composer } from "grammy";
 
 import {
+	type MessageLike,
 	extractMessageText,
 	extractUrlsFromMessage,
 } from "../services/context-message.ts";
@@ -8,11 +9,22 @@ import { matchDownloadCommandInput } from "../services/sources.ts";
 import { downloadMatchedUrl } from "../services/url-download.ts";
 import type { CustomContext } from "../types/context.ts";
 
-function getCommandUrlSource(ctx: CustomContext) {
-	const directUrl =
+function getCommandUrlSource(ctx: CustomContext): {
+	url: string;
+	sourceMessage: MessageLike | undefined;
+	optionsSuffix?: string;
+} | null {
+	const directMatch =
 		typeof ctx.match === "string" ? ctx.match.trim() : ctx.match?.[0]?.trim();
-	if (directUrl) {
-		return { url: directUrl.split(/\s+/)[0], sourceMessage: ctx.message };
+	if (directMatch) {
+		const directUrl = directMatch.split(/\s+/)[0];
+		if (
+			matchDownloadCommandInput(directUrl).type ||
+			/^https?:\/\//i.test(directUrl) ||
+			extractUrlsFromMessage(ctx.message).length > 0
+		) {
+			return { url: directUrl, sourceMessage: ctx.message };
+		}
 	}
 
 	const repliedMessage = ctx.message?.reply_to_message;
@@ -20,7 +32,17 @@ function getCommandUrlSource(ctx: CustomContext) {
 		extractUrlsFromMessage(repliedMessage)[0] ??
 		extractMessageText(repliedMessage);
 
-	return repliedUrl ? { url: repliedUrl, sourceMessage: repliedMessage } : null;
+	if (repliedUrl) {
+		return {
+			url: repliedUrl,
+			sourceMessage: repliedMessage,
+			...(directMatch && { optionsSuffix: ` ${directMatch}` }),
+		};
+	}
+
+	return directMatch
+		? { url: directMatch.split(/\s+/)[0], sourceMessage: ctx.message }
+		: null;
 }
 
 export const downloadController = new Composer<CustomContext>();
@@ -57,6 +79,7 @@ async function handleDownloadCommand(
 		urlSource.url,
 		matchDownloadCommandInput,
 		urlSource.sourceMessage,
+		urlSource.optionsSuffix,
 	);
 
 	console.info("[/download] Completed", {

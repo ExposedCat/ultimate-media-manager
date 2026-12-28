@@ -3,9 +3,9 @@ import { mapConcurrent } from "../helpers/concurrency.ts";
 
 import { responseCacheQuery } from "../services/cache-media.ts";
 import {
-	commentsAfterUrl,
 	extractUrlsFromMessage,
 	isStandaloneUrlMessage,
+	linkOptionsAfterUrl,
 	shouldIgnoreForwardedMessage,
 	suffixAfterUrl,
 } from "../services/context-message.ts";
@@ -17,7 +17,6 @@ import {
 	matchDownloadCommandInput,
 	matchInput,
 	normalizeInputUrl,
-	supportsComments,
 } from "../services/sources.ts";
 import { downloadMatchedUrl } from "../services/url-download.ts";
 import { youtubeClip } from "../services/youtube-clip.ts";
@@ -46,13 +45,13 @@ mediaDownloadController.on(
 		});
 
 		if (urls.length > 1) {
-			const cacheQuery = responseCacheQuery(ctx);
 			const slideshowDelay = responseSlideshowDelay(ctx);
-			const languages = responseLanguages(ctx);
+			const defaultLanguages = responseLanguages(ctx);
 			const clipEnabled = getResponseSettings(ctx).youtubeClip;
 			const toPrefetch: Array<{
 				url: string;
 				comments: number;
+				languages: string[];
 				clip: ReturnType<typeof youtubeClip>;
 			}> = [];
 			for (const rawUrl of urls.slice(1)) {
@@ -67,20 +66,25 @@ mediaDownloadController.on(
 								clipEnabled,
 							)
 						: null;
-				const comments =
-					!clip && supportsComments(matched.type)
-						? commentsAfterUrl(ctx.message, rawUrl)
-						: 0;
-				if (comments === 0 && !clip && getCachedMedia(normalized, cacheQuery)) {
+				const linkOptions = clip
+					? { comments: 0 }
+					: linkOptionsAfterUrl(ctx.message, rawUrl, matched.type);
+				const comments = linkOptions.comments;
+				const languages = linkOptions.languages ?? defaultLanguages;
+				if (
+					comments === 0 &&
+					!clip &&
+					getCachedMedia(normalized, responseCacheQuery(ctx, languages))
+				) {
 					continue;
 				}
-				toPrefetch.push({ url: normalized, comments, clip });
+				toPrefetch.push({ url: normalized, comments, languages, clip });
 			}
 			if (toPrefetch.length > 0) {
 				void mapConcurrent(toPrefetch, PREFETCH_CONCURRENCY, (entry) =>
 					downloadMediaForUrl(entry.url, {
 						slideshowDelay,
-						languages,
+						languages: entry.languages,
 						comments: entry.comments,
 						...(entry.clip && { clip: entry.clip }),
 					}).catch(() => undefined),

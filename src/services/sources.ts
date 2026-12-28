@@ -38,6 +38,12 @@ export function supportsComments(type: SourceType | null | undefined): boolean {
 	return Boolean(type && COMMENT_SOURCES.has(type));
 }
 
+export function supportsLanguages(
+	type: SourceType | null | undefined,
+): boolean {
+	return type === "twitter";
+}
+
 export function isMicroblogSource(
 	type: SourceType | null | undefined,
 ): type is MicroblogSourceType {
