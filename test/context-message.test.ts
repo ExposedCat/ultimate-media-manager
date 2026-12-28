@@ -8,6 +8,7 @@ import {
 	isStandaloneUrlMessage,
 	linkOptionsAfterUrl,
 	optionsWithoutBotMention,
+	parseGuestCommand,
 	shouldIgnoreForwardedMessage,
 } from "../src/services/context-message.ts";
 import { matchDownloadCommandInput } from "../src/services/sources.ts";
@@ -408,5 +409,65 @@ test("forward filtering blocks channels and bots in groups, allows private and h
 		expect(shouldIgnoreForwardedMessage({ forward_origin }, "supergroup")).toEqual(
 			false,
 		);
+	}
+});
+
+test("parseGuestCommand extracts DM commands after, before, or without a bot mention", () => {
+	const withMention = (text: string): MessageLike => {
+		const offset = text.toLowerCase().indexOf("@mediaviewapp");
+		return {
+			text,
+			entities:
+				offset >= 0
+					? [{ type: "mention", offset, length: "@MediaViewApp".length }]
+					: [],
+		};
+	};
+
+	expect(
+		parseGuestCommand(withMention("@MediaViewApp /start"), "MediaViewApp"),
+	).toEqual({ command: "start", args: "" });
+	expect(
+		parseGuestCommand(withMention("@MediaViewApp /HELP"), "MediaViewApp"),
+	).toEqual({ command: "help", args: "" });
+	expect(
+		parseGuestCommand(
+			withMention("@MediaViewApp /lang en, ru"),
+			"MediaViewApp",
+		),
+	).toEqual({ command: "lang", args: "en, ru" });
+	expect(
+		parseGuestCommand(
+			withMention("@MediaViewApp /settings@MediaViewApp"),
+			"MediaViewApp",
+		),
+	).toEqual({ command: "settings", args: "" });
+	expect(
+		parseGuestCommand(
+			withMention("/download @MediaViewApp https://youtu.be/abc 30"),
+			"MediaViewApp",
+		),
+	).toEqual({ command: "download", args: "https://youtu.be/abc 30" });
+	expect(
+		parseGuestCommand(withMention("/settings @MediaViewApp"), "MediaViewApp"),
+	).toEqual({ command: "settings", args: "" });
+	expect(parseGuestCommand({ text: "/settings" }, "MediaViewApp")).toEqual({
+		command: "settings",
+		args: "",
+	});
+	expect(
+		parseGuestCommand({ text: "@MediaViewApp /lang uk" }, "MediaViewApp"),
+	).toEqual({ command: "lang", args: "uk" });
+
+	for (const ignored of [
+		"@MediaViewApp /settings@OtherBot",
+		"@MediaViewApp https://x.com/example/status/123",
+		"hey @MediaViewApp /settings",
+		"@MediaViewApp check /settings",
+		"@MediaViewApp",
+	]) {
+		expect(
+			parseGuestCommand(withMention(ignored), "MediaViewApp"),
+		).toEqual(null);
 	}
 });

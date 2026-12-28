@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import { Api, Context } from "grammy";
-import type { ChatMember, InputRichMessage, Update } from "grammy/types";
+import type {
+	ChatMember,
+	InlineQueryResult,
+	InputRichMessage,
+	Update,
+} from "grammy/types";
 import { initLocaleEngine } from "../src/config/locale-engine.ts";
 import { startController } from "../src/controllers/start.ts";
 import type { CustomContext } from "../src/types/context.ts";
@@ -13,8 +18,13 @@ const i18n = initLocaleEngine(
 function createContext(
 	update: Update,
 	options: { failSend?: boolean } = {},
-): { ctx: CustomContext; sent: InputRichMessage[] } {
+): {
+	ctx: CustomContext;
+	sent: InputRichMessage[];
+	guestSent: InlineQueryResult[];
+} {
 	const sent: InputRichMessage[] = [];
+	const guestSent: InlineQueryResult[] = [];
 	const ctx = new Context(update, new Api("test"), BOT_USER) as CustomContext;
 	ctx.replyWithRichMessage = ((message: InputRichMessage) => {
 		if (options.failSend) {
@@ -23,7 +33,11 @@ function createContext(
 		sent.push(message);
 		return Promise.resolve(ctx.message);
 	}) as CustomContext["replyWithRichMessage"];
-	return { ctx, sent };
+	ctx.answerGuestQuery = (result: InlineQueryResult) => {
+		guestSent.push(result);
+		return Promise.resolve({ inline_message_id: "guest-1" });
+	};
+	return { ctx, sent, guestSent };
 }
 
 async function runStartController(
@@ -225,4 +239,42 @@ test("handles send failure cleanly when added to a group", async () => {
 		{ failSend: true },
 	);
 	expect(sent).toEqual([]);
+});
+
+test("guest mode /start and /help answer via answerGuestQuery with the rich greeting", async () => {
+	const dmGreeting = await runStartController(
+		commandUpdate("/start", { id: 42, type: "private", first_name: "User" }),
+	);
+
+	for (const cmd of ["/start", "/help"]) {
+		const text = `@${BOT_USER.username} ${cmd}`;
+		const { ctx, sent, guestSent } = createContext({
+			update_id: 2,
+			guest_message: {
+				message_id: 2,
+				date: 0,
+				guest_query_id: "gq-start",
+				chat: { id: 99, type: "private", first_name: "Receiver" },
+				from: { id: 42, is_bot: false, first_name: "Caller" },
+				text,
+				entities: [
+					{ type: "mention", offset: 0, length: BOT_USER.username.length + 1 },
+				],
+			},
+		});
+		await i18n.middleware()(ctx, async () => {
+			await startController.middleware()(ctx, async () => {});
+		});
+		expect(sent).toEqual([]);
+		expect(guestSent).toHaveLength(1);
+		const first = guestSent[0];
+		expect(first.type).toEqual("article");
+		if (first.type === "article" && "rich_message" in first.input_message_content) {
+			expect(first.input_message_content.rich_message.html).toEqual(
+				dmGreeting[0].html,
+			);
+		} else {
+			throw new Error("Expected rich_message article result");
+		}
+	}
 });

@@ -179,3 +179,71 @@ for (const origin of origins) {
 		});
 	}
 }
+
+for (const reply of [false, true]) {
+	test(`guest mode @mention /download works ${reply ? "in replies" : "directly"}`, async () => {
+		const url = `https://x.com/example/status/guest-download-${reply}`;
+		const mention = `@${botInfo.username}`;
+		const text = reply ? `${mention} /download` : `${mention} /download ${url}`;
+		const replied = {
+			message_id: 1,
+			date: 0,
+			chat: { id: 99, type: "private" as const, first_name: "Receiver" },
+			from: { id: 99, is_bot: false, first_name: "Receiver" },
+			reply_to_message: undefined,
+			text: url,
+			entities: [{ type: "url" as const, offset: 0, length: url.length }],
+		};
+		const ctx = new Context(
+			{
+				update_id: 1,
+				guest_message: {
+					message_id: 2,
+					date: 0,
+					guest_query_id: "gq-dl",
+					chat: { id: 99, type: "private", first_name: "Receiver" },
+					from: { id: 42, is_bot: false, first_name: "Caller" },
+					...(reply && { reply_to_message: replied }),
+					text,
+					entities: [
+						{ type: "mention", offset: 0, length: mention.length },
+						...(!reply
+							? [
+									{
+										type: "url" as const,
+										offset: text.indexOf(url),
+										length: url.length,
+									},
+								]
+							: []),
+					],
+				},
+			},
+			new Api("test"),
+			botInfo,
+		) as CustomContext;
+		const guestResults: unknown[] = [];
+		Object.assign(ctx, {
+			i18n: { t: (key: string) => key },
+			telemetry: { event() {} },
+			answerGuestQuery(result: unknown) {
+				guestResults.push(result);
+				return Promise.resolve({ inline_message_id: "inline-dl-1" });
+			},
+		});
+		const bot = new Bot<CustomContext>("test");
+		setupControllers(bot);
+		let fallthrough = false;
+		setCachedMedia(url, { kind: "image", fileId: "cached-photo" });
+		try {
+			await bot.middleware()(ctx, () => {
+				fallthrough = true;
+				return Promise.resolve();
+			});
+			expect(guestResults).toHaveLength(1);
+			expect(fallthrough).toEqual(false);
+		} finally {
+			deleteCachedMedia(url);
+		}
+	});
+}

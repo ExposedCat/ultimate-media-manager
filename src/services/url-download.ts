@@ -1,5 +1,3 @@
-import type { InputRichMessageWithoutUpload } from "grammy/types";
-import { sliceUtf16 } from "../helpers/text.ts";
 import type { DownloadContext } from "../types/context.ts";
 import { hydrateAuthorAvatars } from "./avatar-emoji.ts";
 import { cacheDownloadedMedia, responseCacheQuery } from "./cache-media.ts";
@@ -21,6 +19,10 @@ import {
 	getFailureCode,
 	isCachedMediaInvalid,
 } from "./failure.ts";
+import {
+	buildGuestRichResult,
+	buildGuestTextResult,
+} from "./guest-reply.ts";
 import { responseLanguages } from "./languages.ts";
 import {
 	type CachedMedia,
@@ -96,17 +98,11 @@ async function reactWithEyes(ctx: DownloadContext) {
 	}
 }
 
-type GuestQueryResult = Parameters<DownloadContext["answerGuestQuery"]>[0];
 type CaptionAuthor = {
 	userId: number;
 	userName: string;
 };
 
-type GuestMediaMetadata = {
-	description?: string;
-	plainText: string;
-	title: string;
-};
 type MessageAuthor = {
 	id: number;
 	first_name: string;
@@ -116,10 +112,6 @@ type MessageAuthor = {
 type MessageWithAuthor = MessageLike & {
 	from?: MessageAuthor;
 };
-
-function stripHtml(text: string) {
-	return text.replace(/<[^>]+>/g, "").trim();
-}
 
 function buildMediaSendFailureText(ctx: DownloadContext, error: unknown) {
 	const failure = classifyMediaSendFailure(error);
@@ -170,15 +162,6 @@ const USER_FACING_REASONS = new Set([
 	"youtubeBotCheck",
 ]);
 
-function buildGuestMediaMetadata(text: string): GuestMediaMetadata {
-	const plainText = stripHtml(text);
-	return {
-		plainText,
-		title: sliceUtf16(plainText, 64) || "Download result",
-		description: sliceUtf16(plainText, 128) || undefined,
-	};
-}
-
 export function cachedMediaItems(media: CachedMedia): RichMediaItem<string>[] {
 	return media.kind === "images"
 		? media.items.map((item) => ({ kind: item.kind, media: item.fileId }))
@@ -218,36 +201,6 @@ async function replyWithRichFallback(
 	return await sendHydratedRichReply(ctx, hydrated, replyExtra);
 }
 
-function buildGuestArticleResultFromText(text: string): GuestQueryResult {
-	const { title, description } = buildGuestMediaMetadata(text);
-
-	return {
-		type: "article",
-		id: crypto.randomUUID(),
-		title,
-		description,
-		input_message_content: {
-			message_text: text,
-			parse_mode: "HTML",
-			link_preview_options: { is_disabled: true },
-		},
-	};
-}
-
-function buildGuestRichArticleResult(
-	text: string,
-	richMessage: InputRichMessageWithoutUpload,
-): GuestQueryResult {
-	const { title, description } = buildGuestMediaMetadata(text);
-	return {
-		type: "article",
-		id: crypto.randomUUID(),
-		title,
-		description,
-		input_message_content: { rich_message: richMessage },
-	};
-}
-
 async function answerGuestRichMessageWithFallback(
 	ctx: DownloadContext,
 	data: RichMessageData<string>,
@@ -255,9 +208,10 @@ async function answerGuestRichMessageWithFallback(
 ) {
 	const [hydrated] = await hydrateAuthorAvatars(ctx, [data]);
 	return await sendRichMessageWithFallback(hydrated, async (next) => {
-		const guestResult = buildGuestRichArticleResult(
-			text,
+		const guestResult = buildGuestRichResult(
 			buildRichMessage(next),
+			text,
+			"Download result",
 		);
 		await ctx.answerGuestQuery(guestResult);
 		return guestResult;
@@ -271,7 +225,7 @@ async function answerGuestFailure(
 	url: string,
 ) {
 	try {
-		await ctx.answerGuestQuery(buildGuestArticleResultFromText(text));
+		await ctx.answerGuestQuery(buildGuestTextResult(text, "Download result"));
 		console.info("[GuestQuery] Answered with failure notice", {
 			userId: ctx.from?.id,
 			sourceType,

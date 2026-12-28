@@ -1,6 +1,8 @@
 import { Composer } from "grammy";
-import type { ChatMember, InputRichMessage } from "grammy/types";
+import type { ChatMember, InputRichMessageWithoutUpload } from "grammy/types";
 
+import { parseGuestCommand } from "../services/context-message.ts";
+import { answerGuestRich } from "../services/guest-reply.ts";
 import { PLATFORM_EMOJI } from "../services/rich-message.ts";
 import type { SourceType } from "../services/sources.ts";
 import type { CustomContext } from "../types/context.ts";
@@ -31,7 +33,7 @@ const PLATFORMS_HTML = SUPPORTED_PLATFORMS.map(
 	(source) => PLATFORM_EMOJI[source],
 ).join(" ");
 
-function greetingMessage(ctx: CustomContext): InputRichMessage {
+function greetingMessage(ctx: CustomContext): InputRichMessageWithoutUpload {
 	return {
 		html: ctx.i18n.t("greeting", { platforms: PLATFORMS_HTML }),
 	};
@@ -47,9 +49,28 @@ function isChatMember(member: ChatMember): boolean {
 
 export const startController = new Composer<CustomContext>();
 
-startController.command(["start", "help"], async (ctx) => {
-	await ctx.replyWithRichMessage(greetingMessage(ctx));
-});
+async function handleGreetingCommand(ctx: CustomContext) {
+	const message = greetingMessage(ctx);
+	if (ctx.guestMessage) {
+		await answerGuestRich(ctx, message);
+		return;
+	}
+	await ctx.replyWithRichMessage(message);
+}
+
+startController.command(["start", "help"], handleGreetingCommand);
+
+startController.on(
+	["guest_message:text", "guest_message:caption"],
+	async (ctx, next) => {
+		const parsed = parseGuestCommand(ctx.guestMessage, ctx.me.username);
+		if (parsed?.command !== "start" && parsed?.command !== "help") {
+			await next();
+			return;
+		}
+		await handleGreetingCommand(ctx);
+	},
+);
 
 startController.on("my_chat_member", async (ctx) => {
 	if (ctx.chat.type !== "group" && ctx.chat.type !== "supergroup") {

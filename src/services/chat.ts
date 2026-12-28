@@ -38,6 +38,7 @@ type UserRow = {
 type ChatStore = {
 	chats: LruCache<number, Chat>;
 	users: LruCache<number, UserSettings | null>;
+	selectChat: ReturnType<SqliteDatabase["prepare"]>;
 	upsertChat: ReturnType<SqliteDatabase["prepare"]>;
 	updateChatTitle: ReturnType<SqliteDatabase["prepare"]>;
 	selectChatSettings: ReturnType<SqliteDatabase["prepare"]>;
@@ -55,6 +56,9 @@ function getStore(db: Database): ChatStore {
 	const store: ChatStore = {
 		chats: new LruCache(MAX_CACHE_ENTRIES),
 		users: new LruCache(MAX_CACHE_ENTRIES),
+		selectChat: db.sqlite.prepare(
+			"SELECT chat_id, title, settings FROM chats WHERE chat_id = ?",
+		),
 		upsertChat: db.sqlite.prepare(
 			`INSERT INTO chats (chat_id, title, settings)
 			 VALUES (?, ?, ?)
@@ -111,6 +115,24 @@ function cloneUser(user: UserSettings): UserSettings {
 			languages: [...user.settings.languages],
 		},
 	};
+}
+
+export function getChat(args: { db: Database; chatId: number }): Chat | null {
+	const store = getStore(args.db);
+	const cached = store.chats.get(args.chatId);
+	if (cached) {
+		return cloneChat(cached);
+	}
+
+	const row = store.selectChat.get(args.chatId) as ChatRow | null;
+	if (!row) return null;
+	const chat: Chat = {
+		chatId: row.chat_id,
+		title: row.title,
+		settings: parseSettings(row.settings),
+	};
+	store.chats.set(args.chatId, chat);
+	return cloneChat(chat);
 }
 
 export function getOrCreateChat(args: {

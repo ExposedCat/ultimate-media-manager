@@ -97,16 +97,15 @@ function setupMiddlewares(bot: Bot, localeEngine: I18n) {
 }
 
 export function setupControllers(bot: Bot) {
-	// Explicit downloads take priority over contextual and automatic handling,
+	// Explicit commands take priority over contextual and automatic handling,
 	// including their forward and bot checks.
 	bot.use(downloadController);
+	bot.use(startController);
+	bot.use(settingsController);
 
 	bot.use(channelPostController);
 
 	bot.use(contextMessageController);
-
-	bot.use(startController);
-	bot.use(settingsController);
 
 	bot.use(mediaDownloadController);
 }

@@ -5,20 +5,22 @@ import {
 	extractMessageText,
 	extractUrlsFromMessage,
 	findFirstMatchedUrlSource,
+	parseGuestCommand,
 } from "../services/context-message.ts";
 import { matchDownloadCommandInput } from "../services/sources.ts";
 import { downloadMatchedUrl } from "../services/url-download.ts";
 import type { CustomContext } from "../types/context.ts";
 
-function getCommandUrlSource(ctx: CustomContext): {
+function getCommandUrlSource(
+	message: MessageLike,
+	directMatch: string,
+): {
 	url: string;
 	sourceMessage: MessageLike | undefined;
 	optionsSuffix?: string;
 } | null {
-	const directMatch =
-		typeof ctx.match === "string" ? ctx.match.trim() : ctx.match?.[0]?.trim();
 	const directMatched = findFirstMatchedUrlSource(
-		[ctx.message],
+		[message],
 		matchDownloadCommandInput,
 	);
 	if (directMatched) {
@@ -32,13 +34,13 @@ function getCommandUrlSource(ctx: CustomContext): {
 		if (
 			matchDownloadCommandInput(directUrl).type ||
 			/^https?:\/\//i.test(directUrl) ||
-			extractUrlsFromMessage(ctx.message).length > 0
+			extractUrlsFromMessage(message).length > 0
 		) {
-			return { url: directUrl, sourceMessage: ctx.message };
+			return { url: directUrl, sourceMessage: message };
 		}
 	}
 
-	const repliedMessage = ctx.message?.reply_to_message;
+	const repliedMessage = message.reply_to_message;
 	const repliedMatched = findFirstMatchedUrlSource(
 		[repliedMessage],
 		matchDownloadCommandInput,
@@ -51,13 +53,13 @@ function getCommandUrlSource(ctx: CustomContext): {
 	if (repliedUrl) {
 		return {
 			url: repliedUrl,
-			sourceMessage: repliedMessage,
+			sourceMessage: repliedMessage ?? undefined,
 			...(directMatch && { optionsSuffix: ` ${directMatch}` }),
 		};
 	}
 
 	return directMatch
-		? { url: directMatch.split(/\s+/)[0], sourceMessage: ctx.message }
+		? { url: directMatch.split(/\s+/)[0], sourceMessage: message }
 		: null;
 }
 
@@ -65,19 +67,21 @@ export const downloadController = new Composer<CustomContext>();
 
 async function handleDownloadCommand(
 	ctx: CustomContext,
+	directMatch: string,
 	next: () => Promise<void>,
 ) {
-	if (!ctx.message || !ctx.from || !ctx.chat) {
+	const message = ctx.message ?? ctx.guestMessage;
+	if (!message || !ctx.from || !ctx.chat) {
 		await next();
 		return;
 	}
 
-	const urlSource = getCommandUrlSource(ctx);
+	const urlSource = getCommandUrlSource(message, directMatch);
 	if (!urlSource) {
 		console.info("[/download] No URL found in command or reply", {
 			userId: ctx.from.id,
 			chatId: ctx.chat.id,
-			messageId: ctx.message.message_id,
+			messageId: message.message_id,
 		});
 		await next();
 		return;
@@ -86,7 +90,7 @@ async function handleDownloadCommand(
 	console.info("[/download] Processing URL", {
 		userId: ctx.from.id,
 		chatId: ctx.chat.id,
-		messageId: ctx.message.message_id,
+		messageId: message.message_id,
 		url: urlSource.url,
 	});
 
@@ -101,7 +105,7 @@ async function handleDownloadCommand(
 	console.info("[/download] Completed", {
 		userId: ctx.from.id,
 		chatId: ctx.chat.id,
-		messageId: ctx.message.message_id,
+		messageId: message.message_id,
 		url: urlSource.url,
 		sent,
 	});
@@ -114,4 +118,18 @@ const downloadCommands = downloadController.chatType([
 	"group",
 ]);
 
-downloadCommands.command("download", handleDownloadCommand);
+downloadCommands.command("download", (ctx, next) =>
+	handleDownloadCommand(ctx, ctx.match.trim(), next),
+);
+
+downloadCommands.on(
+	["guest_message:text", "guest_message:caption"],
+	async (ctx, next) => {
+		const parsed = parseGuestCommand(ctx.guestMessage, ctx.me.username);
+		if (parsed?.command !== "download") {
+			await next();
+			return;
+		}
+		await handleDownloadCommand(ctx, parsed.args, next);
+	},
+);

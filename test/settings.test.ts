@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
-import { Api, Context } from "grammy";
+import { Api, Bot, Context } from "grammy";
 import type { InputRichMessage } from "grammy/types";
+import { setupControllers } from "../src/config/bot.ts";
 import { openDatabase } from "../src/config/database.ts";
 import { settingsController } from "../src/controllers/settings.ts";
 import {
 	DEFAULT_SETTINGS,
+	getChat,
 	getOrCreateChat,
 	getUserSettings,
 } from "../src/services/chat.ts";
@@ -420,5 +422,263 @@ test("/lang replaces, normalizes, deduplicates, and rejects invalid lists", asyn
 		expect(failed.replies[0].key).toEqual("settingsUpdateFailed");
 	} finally {
 		failed.db.close();
+	}
+});
+
+test("private guest /settings and /lang target the caller and lock inline callbacks to the owner", async () => {
+	const db = openDatabase(":memory:");
+	const receiverSettings = { ...DEFAULT_SETTINGS, slideshowDelay: 9, languages: ["ja"] };
+	db.sqlite
+		.query("INSERT INTO user_settings (user_id, settings) VALUES (?, ?)")
+		.run(99, JSON.stringify(receiverSettings));
+
+	const i18n = {
+		t: (key: string, values?: { options?: string; languages?: string }) => {
+			if (key === "settings") return `<h2>Chat settings</h2>${values?.options}`;
+			if (key === "languagesLine") return `Languages: ${values?.languages} /lang`;
+			if (key === "languagesNotice") return `Enabled: ${values?.languages}`;
+			if (key === "enabled") return "Enabled";
+			if (key === "disabled") return "Disabled";
+			return key;
+		},
+	};
+
+	const runGuestText = async (
+		text: string,
+		replyToUrl?: string,
+	): Promise<{ guestResults: Record<string, unknown>[]; bot: Bot<CustomContext> }> => {
+		const guestResults: Record<string, unknown>[] = [];
+		const mentionLength = BOT_USER.username.length + 1;
+		const ctx = new Context(
+			{
+				update_id: 1,
+				guest_message: {
+					message_id: 10,
+					date: 0,
+					guest_query_id: "gq-1",
+					chat: { id: 99, type: "private", first_name: "Receiver" },
+					from: { id: 42, is_bot: false, first_name: "Caller" },
+					text,
+					entities: [{ type: "mention", offset: 0, length: mentionLength }],
+					...(replyToUrl && {
+						reply_to_message: {
+							message_id: 9,
+							date: 0,
+							chat: { id: 99, type: "private", first_name: "Receiver" },
+							from: { id: 99, is_bot: false, first_name: "Receiver" },
+							reply_to_message: undefined,
+							text: replyToUrl,
+							entities: [{ type: "url", offset: 0, length: replyToUrl.length }],
+						},
+					}),
+				},
+			},
+			new Api("test"),
+			BOT_USER,
+		) as CustomContext;
+		ctx.db = db;
+		ctx.objects = {
+			chat: null,
+			user: null,
+			guestReceiverUser: getUserSettings({ db, userId: 99 }),
+			guestSenderUser: getUserSettings({ db, userId: 42 }),
+		};
+		Object.assign(ctx, {
+			i18n,
+			answerGuestQuery(result: Record<string, unknown>) {
+				guestResults.push(result);
+				return Promise.resolve({ inline_message_id: "inline-guest-1" });
+			},
+		});
+		const bot = new Bot<CustomContext>("test");
+		setupControllers(bot);
+		await bot.middleware()(ctx, () => Promise.resolve());
+		return { guestResults, bot };
+	};
+
+	try {
+		const { guestResults: settingsRes } = await runGuestText(
+			`@${BOT_USER.username} /settings`,
+			"https://x.com/example/status/should-not-download",
+		);
+		expect(settingsRes).toHaveLength(1);
+		const settingsHtml =
+			(
+				settingsRes[0].input_message_content as {
+					rich_message?: InputRichMessage;
+				}
+			).rich_message?.html ?? "";
+		expect(settingsHtml).toContain('data="settings:u:42:toggle:clp"');
+		expect(settingsHtml).toContain('data="settings:u:42:delay:1">1s</tg-button>');
+		expect(getUserSettings({ db, userId: 99 })?.settings).toEqual(receiverSettings);
+
+		const runInlineCallback = async (clickerId: number, data: string) => {
+			const edits: InputRichMessage[] = [];
+			const answers: unknown[] = [];
+			const ctx = new Context(
+				{
+					update_id: 2,
+					callback_query: {
+						id: "cb-guest",
+						inline_message_id: "inline-guest-1",
+						chat_instance: "inst-1",
+						data,
+						from: { id: clickerId, is_bot: false, first_name: "Clicker" },
+					},
+				},
+				new Api("test"),
+				BOT_USER,
+			) as CustomContext;
+			ctx.db = db;
+			ctx.objects = {
+				chat: null,
+				user: null,
+				guestReceiverUser: null,
+				guestSenderUser: null,
+			};
+			Object.assign(ctx, { i18n });
+			ctx.editMessageText = (async (message: string | InputRichMessage) => {
+				if (typeof message === "string") throw new Error("Expected rich settings");
+				edits.push(message);
+				return true;
+			}) as CustomContext["editMessageText"];
+			ctx.answerCallbackQuery = (async (answer?: unknown) => {
+				answers.push(answer);
+				return true;
+			}) as CustomContext["answerCallbackQuery"];
+			await settingsController.middleware()(ctx, () => Promise.resolve());
+			return { edits, answers };
+		};
+
+		const rejected = await runInlineCallback(99, "settings:u:42:toggle:clp");
+		expect(rejected.edits).toEqual([]);
+		expect(rejected.answers).toEqual([
+			{ text: "settingsOwnerOnly", show_alert: true },
+		]);
+		expect(getUserSettings({ db, userId: 42 })?.settings.cleanup).toEqual(true);
+
+		const accepted = await runInlineCallback(42, "settings:u:42:delay:4");
+		expect(accepted.answers).toEqual([undefined]);
+		expect(accepted.edits).toHaveLength(1);
+		expect(accepted.edits[0].html ?? "").toContain('data="settings:u:42:delay:4"');
+		expect(getUserSettings({ db, userId: 42 })?.settings.slideshowDelay).toEqual(4);
+		expect(getUserSettings({ db, userId: 99 })?.settings.slideshowDelay).toEqual(9);
+
+		const { guestResults: langRes } = await runGuestText(
+			`@${BOT_USER.username} /lang ru, en`,
+			"https://x.com/example/status/should-not-download",
+		);
+		expect(langRes).toHaveLength(1);
+		expect(
+			(langRes[0].input_message_content as { message_text?: string })
+				.message_text,
+		).toEqual("Enabled: ru, en");
+		expect(getUserSettings({ db, userId: 42 })?.settings.languages).toEqual([
+			"ru",
+			"en",
+		]);
+		expect(getUserSettings({ db, userId: 99 })?.settings.languages).toEqual([
+			"ja",
+		]);
+	} finally {
+		db.close();
+	}
+});
+
+test("group guest /settings and /lang persist to chat settings and support inline callbacks", async () => {
+	const db = openDatabase(":memory:");
+	const group = getOrCreateChat({ db, chatId: -10077, title: "Guest Group" });
+	const i18n = {
+		t: (key: string, values?: { options?: string; languages?: string }) => {
+			if (key === "settings") return `<h2>Chat settings</h2>${values?.options}`;
+			if (key === "languagesLine") return `Languages: ${values?.languages} /lang`;
+			if (key === "languagesNotice") return `Enabled: ${values?.languages}`;
+			if (key === "enabled") return "Enabled";
+			if (key === "disabled") return "Disabled";
+			return key;
+		},
+	};
+
+	try {
+		const guestResults: Record<string, unknown>[] = [];
+		const text = `@${BOT_USER.username} /settings`;
+		const ctx = new Context(
+			{
+				update_id: 1,
+				guest_message: {
+					message_id: 10,
+					date: 0,
+					guest_query_id: "gq-group",
+					chat: { id: -10077, type: "supergroup", title: "Guest Group" },
+					from: { id: 42, is_bot: false, first_name: "User" },
+					text,
+					entities: [
+						{ type: "mention", offset: 0, length: BOT_USER.username.length + 1 },
+					],
+				},
+			},
+			new Api("test"),
+			BOT_USER,
+		) as CustomContext;
+		ctx.db = db;
+		ctx.objects = {
+			chat: group,
+			user: null,
+			guestReceiverUser: null,
+			guestSenderUser: null,
+		};
+		Object.assign(ctx, {
+			i18n,
+			answerGuestQuery(result: Record<string, unknown>) {
+				guestResults.push(result);
+				return Promise.resolve({ inline_message_id: "inline-group-1" });
+			},
+		});
+		await settingsController.middleware()(ctx, () => Promise.resolve());
+		const html =
+			(
+				guestResults[0].input_message_content as {
+					rich_message?: InputRichMessage;
+				}
+			).rich_message?.html ?? "";
+		expect(html).toContain('data="settings:c:-10077:toggle:clp"');
+
+		const edits: InputRichMessage[] = [];
+		const cbCtx = new Context(
+			{
+				update_id: 2,
+				callback_query: {
+					id: "cb-group",
+					inline_message_id: "inline-group-1",
+					chat_instance: "inst-group",
+					data: "settings:c:-10077:toggle:clp",
+					from: { id: 77, is_bot: false, first_name: "Member" },
+				},
+			},
+			new Api("test"),
+			BOT_USER,
+		) as CustomContext;
+		cbCtx.db = db;
+		cbCtx.objects = {
+			chat: null,
+			user: null,
+			guestReceiverUser: null,
+			guestSenderUser: null,
+		};
+		Object.assign(cbCtx, { i18n });
+		cbCtx.editMessageText = (async (message: string | InputRichMessage) => {
+			if (typeof message === "string") throw new Error("Expected rich settings");
+			edits.push(message);
+			return true;
+		}) as CustomContext["editMessageText"];
+		cbCtx.answerCallbackQuery = (async () => true) as CustomContext["answerCallbackQuery"];
+		await settingsController.middleware()(cbCtx, () => Promise.resolve());
+
+		expect(getChat({ db, chatId: -10077 })?.settings.cleanup).toEqual(false);
+		expect(edits[0].html ?? "").toContain(
+			'data="settings:c:-10077:toggle:clp">Disabled',
+		);
+	} finally {
+		db.close();
 	}
 });

@@ -351,6 +351,64 @@ export function optionsWithoutBotMention(
 	return remainder ? ` ${remainder}` : null;
 }
 
+export type ParsedGuestCommand = {
+	command: string;
+	args: string;
+};
+
+function stripSingleBotMention(
+	message: MessageLike,
+	normalizedBotUsername: string,
+): string | null {
+	const text = getMessageText(message);
+	const entity = getMessageEntities(message).find(
+		(candidate) =>
+			candidate.type === "mention" &&
+			extractEntityText(message, candidate).replace(/^@/, "").toLowerCase() ===
+				normalizedBotUsername,
+	);
+
+	if (entity) {
+		const before = text.slice(0, entity.offset).trim();
+		const after = text.slice(entity.offset + entity.length).trim();
+		if (before && !before.startsWith("/")) return null;
+		return [before, after].filter(Boolean).join(" ");
+	}
+
+	const trimmed = text.trim();
+	const escaped = normalizedBotUsername.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const leading = trimmed.match(new RegExp(`^@${escaped}(?:\\s+([\\s\\S]*))?$`, "i"));
+	if (leading) return (leading[1] ?? "").trim();
+
+	const trailing = trimmed.match(new RegExp(`^([\\s\\S]+?)\\s+@${escaped}$`, "i"));
+	if (trailing) return trailing[1].trim();
+
+	return trimmed;
+}
+
+export function parseGuestCommand(
+	message: MessageLike | null | undefined,
+	botUsername: string | null | undefined,
+): ParsedGuestCommand | null {
+	if (!message || !botUsername) return null;
+	const normalizedBotUsername = botUsername.replace(/^@/, "").toLowerCase();
+	const body = stripSingleBotMention(message, normalizedBotUsername);
+	if (!body) return null;
+
+	const match = body.match(
+		/^\/([a-z0-9_]+)(?:@([a-z0-9_]+))?(?:\s+([\s\S]*))?$/i,
+	);
+	if (!match) return null;
+
+	const targetBot = match[2]?.toLowerCase();
+	if (targetBot && targetBot !== normalizedBotUsername) return null;
+
+	return {
+		command: match[1].toLowerCase(),
+		args: (match[3] ?? "").trim(),
+	};
+}
+
 function urlSuffixContext(
 	message: MessageLike | null | undefined,
 	url: string,

@@ -27,6 +27,7 @@
 		"youtubeBotCheck": "<tg-emoji emoji-id=\"5879813604068298387\">😢</tg-emoji> YouTube blocked the download with a bot check. Please try again later."
 	},
 	"settingsGroupOnly": "Settings are only available in group chats and direct messages with the bot.",
+	"settingsOwnerOnly": "Only the person who opened /settings can change these settings.",
 	"settings": "<h2>Chat settings</h2>${options}",
 	"languagesLine": "Languages: ${languages} /lang",
 	"languagesNotice": "Use <code>/lang [lang1],[lang2],...</code> to set allowed languages. Each call overrides list entirely.\nEnabled: ${languages}",
